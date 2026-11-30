@@ -268,10 +268,10 @@ export default function DocumentsUtiles() {
         </p>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <IndiceAvent day={2}>
-            Article L3141-3 : comptez en jours ouvrables, pas calendaires. Cinq semaines par an se déguisent en fraction de mois.
+            Article L3141-3 : 2,5 jours ouvrables par mois travaillé, soit cinq semaines de congés payés par an.
           </IndiceAvent>
           <IndiceAvent day={11}>
-            Chaque année, sa revalorisation tombe en même temps que les bonnes résolutions.
+            Chaque 1er janvier, le SMIC est revalorisé automatiquement, en même temps que les bonnes résolutions.
           </IndiceAvent>
         </div>
       </section>

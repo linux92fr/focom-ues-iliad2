@@ -11,7 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 // Code de reprise lié au pseudo : reprise de la progression sur un autre appareil (code stocké haché côté serveur).
 // Indices : un indice du quiz est caché sur une page du site, le lien y mène directement depuis la fenêtre du jour.
 // Classement honorifique en direct + diplôme numérique en fin de parcours : aucun lot matériel.
-// Compte à rebours de 45 secondes par question ; à zéro, la case se referme sans rien enregistrer.
+// Compte à rebours de 2 minutes par question ; à zéro, la case se referme sans rien enregistrer.
 // Chaque case se déverrouille le jour venu (heure de Paris) ; les jours
 // passés restent ouverts pour permettre le rattrapage.
 // ---------------------------------------------------------------------------
@@ -1368,7 +1368,7 @@ export default function Avent() {
   );
 }
 
-const QUESTION_SECONDS = 45;
+const QUESTION_SECONDS = 120;
 
 function DayModal({
   day,

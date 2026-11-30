@@ -693,13 +693,13 @@ const Elections = () => {
         </p>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <IndiceAvent day={3}>
-            Depuis 2019, ce comité doit être mis en place dès ce seuil d'effectifs : le plus petit nombre premier à deux chiffres.
+            Depuis 2019, le CSE est obligatoire dès 11 salariés : le plus petit nombre premier à deux chiffres.
           </IndiceAvent>
           <IndiceAvent day={13}>
             Le CSE ne peut pas arrêter la machine lui-même : il alerte d'abord l'employeur, puis l'inspection du travail si le danger persiste.
           </IndiceAvent>
           <IndiceAvent day={18}>
-            Dans une entreprise de 11 à 24 salariés, les titulaires se comptent sur moins d'un doigt de la main.
+            Dans une entreprise de 11 à 24 salariés, le CSE compte un seul titulaire, avec un supplémentant.
           </IndiceAvent>
         </div>
       </section>

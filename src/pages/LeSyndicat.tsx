@@ -481,10 +481,10 @@ export default function LeSyndicat() {
             Née d'une scission de la CGT en 1948, pour garantir l'indépendance du syndicalisme envers tout parti politique.
           </IndiceAvent>
           <IndiceAvent day={7}>
-            93 ans après la loi Le Chapelier, la légalisation des syndicats porte le nom du ministre qui l'a portée : Waldeck-Rousseau.
+            93 ans après la loi Le Chapelier (1791), la loi Waldeck-Rousseau de 1884 légalise les syndicats professionnels.
           </IndiceAvent>
           <IndiceAvent day={10}>
-            Désigné par un syndicat représentatif, il négocie les accords collectifs et défend les salariés auprès de l'employeur.
+            C'est le délégué syndical : désigné par un syndicat représentatif, il négocie les accords collectifs et défend les salariés auprès de l'employeur.
           </IndiceAvent>
           <IndiceAvent day={14}>
             Adoptée au congrès de 1906, elle affirme l'indépendance du mouvement syndical envers les partis politiques.
@@ -493,7 +493,7 @@ export default function LeSyndicat() {
             Ce droit n'est écrit dans aucun code du travail : il est proclamé dans le préambule d'une Constitution.
           </IndiceAvent>
           <IndiceAvent day={22}>
-            Membre de la Commune de Paris, il a écrit ces vers en juin 1871, caché dans la ville juste après la Semaine sanglante.
+            Membre de la Commune de Paris, Eugène Pottier a écrit ces vers en juin 1871, caché dans la ville après la Semaine sanglante.
           </IndiceAvent>
           <IndiceAvent day={23}>
             La signature n'appartient ni au CSE ni à l'employeur : seules les organisations syndicales représentatives ont la plume.

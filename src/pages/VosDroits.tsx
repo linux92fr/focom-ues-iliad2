@@ -316,16 +316,16 @@ export default function VosDroits() {
         </p>
         <div className="mt-4 grid gap-3 md:grid-cols-2">
           <IndiceAvent day={1}>
-            Instaurée par les lois Aubry en 2000, la semaine légale est descendue sous la barre des 40 heures. C'est le chiffre le plus célèbre du Code du travail.
+            Instaurée par les lois Aubry en 2000, la semaine légale est descendue sous la barre des 40 heures : elle est aujourd'hui fixée à 35 heures.
           </IndiceAvent>
           <IndiceAvent day={4}>
             Article L4131-1 : aucun mandat, aucune carte à présenter. Face à un danger grave et imminent, ce droit appartient à chacun.
           </IndiceAvent>
           <IndiceAvent day={5}>
-            De la 36e à la 43e heure, la majoration légale est d'un quart du salaire horaire.
+            De la 36e à la 43e heure, la majoration légale est de 25 % : un quart du salaire horaire.
           </IndiceAvent>
           <IndiceAvent day={8}>
-            Pour un cadre : quatre mois, renouvelables une fois. Une petite addition et le maximum apparaît.
+            Pour un cadre : quatre mois, renouvelables une fois, soit huit mois au maximum.
           </IndiceAvent>
           <IndiceAvent day={12}>
             Semaines hautes, semaines basses : la moyenne reste constante sur l'année, encadrée par un accord collectif.
@@ -334,7 +334,7 @@ export default function VosDroits() {
             Elle a remplacé la visite d'embauche et se déroule pendant les heures de travail, à la charge de l'employeur.
           </IndiceAvent>
           <IndiceAvent day={16}>
-            Premier enfant : six semaines avant la naissance, dix après. Le total s'écrit avec deux chiffres.
+            Premier enfant : six semaines avant la naissance, dix après, soit seize semaines au total.
           </IndiceAvent>
           <IndiceAvent day={21}>
             Depuis 2021 : quatre jours obligatoires à la naissance, puis vingt-cinq jours de congé à prendre dans les six mois.
