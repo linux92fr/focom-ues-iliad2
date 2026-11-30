@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import IndiceAvent from "@/components/IndiceAvent";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -305,6 +306,39 @@ export default function VosDroits() {
               <a href="tel:0187154311"><Phone className="mr-2 h-4 w-4" /> 01 87 15 43 11</a>
             </Button>
           </div>
+        </div>
+      </section>
+
+      <section className="mt-10 rounded-2xl border border-amber-300/70 bg-amber-50/40 p-6">
+        <h2 className="text-lg font-extrabold text-amber-900">🕯️ Les indices du calendrier de l'Avent</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Chaque jour de décembre, l'indice du quiz se cache ici. Ouvrez la case du jour sur le calendrier de l'Avent, puis revenez le dévoiler.
+        </p>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <IndiceAvent day={1}>
+            Instaurée par les lois Aubry en 2000, la semaine légale est descendue sous la barre des 40 heures. C'est le chiffre le plus célèbre du Code du travail.
+          </IndiceAvent>
+          <IndiceAvent day={4}>
+            Article L4131-1 : aucun mandat, aucune carte à présenter. Face à un danger grave et imminent, ce droit appartient à chacun.
+          </IndiceAvent>
+          <IndiceAvent day={5}>
+            De la 36e à la 43e heure, la majoration légale est d'un quart du salaire horaire.
+          </IndiceAvent>
+          <IndiceAvent day={8}>
+            Pour un cadre : quatre mois, renouvelables une fois. Une petite addition et le maximum apparaît.
+          </IndiceAvent>
+          <IndiceAvent day={12}>
+            Semaines hautes, semaines basses : la moyenne reste constante sur l'année, encadrée par un accord collectif.
+          </IndiceAvent>
+          <IndiceAvent day={15}>
+            Elle a remplacé la visite d'embauche et se déroule pendant les heures de travail, à la charge de l'employeur.
+          </IndiceAvent>
+          <IndiceAvent day={16}>
+            Premier enfant : six semaines avant la naissance, dix après. Le total s'écrit avec deux chiffres.
+          </IndiceAvent>
+          <IndiceAvent day={21}>
+            Depuis 2021 : quatre jours obligatoires à la naissance, puis vingt-cinq jours de congé à prendre dans les six mois.
+          </IndiceAvent>
         </div>
       </section>
     </main>

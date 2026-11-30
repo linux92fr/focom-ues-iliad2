@@ -1,4 +1,5 @@
 import { useState } from "react";
+import IndiceAvent from "@/components/IndiceAvent";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -467,6 +468,36 @@ export default function LeSyndicat() {
               <a href="tel:0187154311"><Phone className="mr-2 h-4 w-4" /> 01 87 15 43 11</a>
             </Button>
           </div>
+        </div>
+      </section>
+
+      <section className="mt-10 rounded-2xl border border-amber-300/70 bg-amber-50/40 p-6">
+        <h2 className="text-lg font-extrabold text-amber-900">🕯️ Les indices du calendrier de l'Avent</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Chaque jour de décembre, l'indice du quiz se cache ici. Ouvrez la case du jour sur le calendrier de l'Avent, puis revenez le dévoiler.
+        </p>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <IndiceAvent day={6}>
+            Née d'une scission de la CGT en 1948, pour garantir l'indépendance du syndicalisme envers tout parti politique.
+          </IndiceAvent>
+          <IndiceAvent day={7}>
+            93 ans après la loi Le Chapelier, la légalisation des syndicats porte le nom du ministre qui l'a portée : Waldeck-Rousseau.
+          </IndiceAvent>
+          <IndiceAvent day={10}>
+            Désigné par un syndicat représentatif, il négocie les accords collectifs et défend les salariés auprès de l'employeur.
+          </IndiceAvent>
+          <IndiceAvent day={14}>
+            Adoptée au congrès de 1906, elle affirme l'indépendance du mouvement syndical envers les partis politiques.
+          </IndiceAvent>
+          <IndiceAvent day={19}>
+            Ce droit n'est écrit dans aucun code du travail : il est proclamé dans le préambule d'une Constitution.
+          </IndiceAvent>
+          <IndiceAvent day={22}>
+            Membre de la Commune de Paris, il a écrit ces vers en juin 1871, caché dans la ville juste après la Semaine sanglante.
+          </IndiceAvent>
+          <IndiceAvent day={23}>
+            La signature n'appartient ni au CSE ni à l'employeur : seules les organisations syndicales représentatives ont la plume.
+          </IndiceAvent>
         </div>
       </section>
     </main>

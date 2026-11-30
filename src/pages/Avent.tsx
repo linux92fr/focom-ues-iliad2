@@ -9,6 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 // Pseudo obligatoire pour jouer et figurer au classement, modéré côté serveur (bannissement possible).
 // Un pseudo unique par joueur : les essais répétés depuis plusieurs terminaux ne peuvent plus être anonymes.
 // Code de reprise lié au pseudo : reprise de la progression sur un autre appareil (code stocké haché côté serveur).
+// Indices : un indice du quiz est caché sur une page du site, le lien y mène directement depuis la fenêtre du jour.
 // Classement honorifique en direct + diplôme numérique en fin de parcours : aucun lot matériel.
 // Compte à rebours de 45 secondes par question ; à zéro, la case se referme sans rien enregistrer.
 // Chaque case se déverrouille le jour venu (heure de Paris) ; les jours
@@ -322,6 +323,34 @@ const ADVENT_DAYS: AdventDay[] = [
     },
   },
 ];
+
+// Indices du quiz : pour chaque jour, la page du site où l'indice est caché.
+const DAY_HINTS: Record<number, { page: string; label: string }> = {
+  1: { page: "/vos-droits", label: "Vos droits" },
+  2: { page: "/documents-utiles", label: "Documents utiles" },
+  3: { page: "/elections", label: "Élections professionnelles" },
+  4: { page: "/vos-droits", label: "Vos droits" },
+  5: { page: "/vos-droits", label: "Vos droits" },
+  6: { page: "/le-syndicat", label: "Le syndicat" },
+  7: { page: "/le-syndicat", label: "Le syndicat" },
+  8: { page: "/vos-droits", label: "Vos droits" },
+  9: { page: "/agenda", label: "Agenda" },
+  10: { page: "/le-syndicat", label: "Le syndicat" },
+  11: { page: "/documents-utiles", label: "Documents utiles" },
+  12: { page: "/vos-droits", label: "Vos droits" },
+  13: { page: "/elections", label: "Élections professionnelles" },
+  14: { page: "/le-syndicat", label: "Le syndicat" },
+  15: { page: "/vos-droits", label: "Vos droits" },
+  16: { page: "/vos-droits", label: "Vos droits" },
+  17: { page: "/permanences", label: "Permanences" },
+  18: { page: "/elections", label: "Élections professionnelles" },
+  19: { page: "/le-syndicat", label: "Le syndicat" },
+  20: { page: "/bilan-mandat", label: "Bilan du mandat" },
+  21: { page: "/vos-droits", label: "Vos droits" },
+  22: { page: "/le-syndicat", label: "Le syndicat" },
+  23: { page: "/le-syndicat", label: "Le syndicat" },
+  24: { page: "/adhesion", label: "Adhésion" },
+};
 
 const STORAGE_KEY = "avent_focom_2026";
 const PLAYER_ID_KEY = "avent_player_id";
@@ -1447,6 +1476,17 @@ function DayModal({
               );
             })}
           </div>
+
+          {!alreadyPlayed && DAY_HINTS[day] && (
+            <a
+              href={DAY_HINTS[day].page}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-[var(--av-paper-border)] bg-[var(--av-paper2)] px-3 py-1.5 text-[11px] font-semibold text-[var(--av-paper-muted)] transition-colors hover:border-[var(--av-accent2)]"
+            >
+              🕯️ Un indice est caché sur la page « {DAY_HINTS[day].label} » du site
+            </a>
+          )}
 
           {answered && (
             <div

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import IndiceAvent from "@/components/IndiceAvent";
 import { Link } from 'react-router-dom';
 import {
   ArrowDown,
@@ -684,6 +685,24 @@ const Elections = () => {
           </>
         )}
       </div>
+
+      <section className="mt-10 rounded-2xl border border-amber-300/70 bg-amber-50/40 p-6">
+        <h2 className="text-lg font-extrabold text-amber-900">🕯️ Les indices du calendrier de l'Avent</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Chaque jour de décembre, l'indice du quiz se cache ici. Ouvrez la case du jour sur le calendrier de l'Avent, puis revenez le dévoiler.
+        </p>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <IndiceAvent day={3}>
+            Depuis 2019, ce comité doit être mis en place dès ce seuil d'effectifs : le plus petit nombre premier à deux chiffres.
+          </IndiceAvent>
+          <IndiceAvent day={13}>
+            Le CSE ne peut pas arrêter la machine lui-même : il alerte d'abord l'employeur, puis l'inspection du travail si le danger persiste.
+          </IndiceAvent>
+          <IndiceAvent day={18}>
+            Dans une entreprise de 11 à 24 salariés, les titulaires se comptent sur moins d'un doigt de la main.
+          </IndiceAvent>
+        </div>
+      </section>
     </main>
   );
 };

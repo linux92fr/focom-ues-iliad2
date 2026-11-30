@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import IndiceAvent from "@/components/IndiceAvent";
 import { CalendarDays, Clock, MapPin, ShieldCheck, CheckCircle2, PhoneCall } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -33,5 +34,5 @@ export default function Permanences(){
  <div><Label>Date souhaitée *</Label><select required value={date} onChange={e=>setDate(e.target.value)} className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">{dates.map(d=><option key={toIso(d)} value={toIso(d)}>{formatDate(d)}</option>)}</select></div>
  <div><Label>Objet de votre demande *</Label><Input required minLength={2} maxLength={200} value={form.sujet} onChange={e=>change("sujet",e.target.value)} placeholder="Ex. : conditions de travail, rémunération, droits…"/></div>
  <div><Label>Message complémentaire (facultatif)</Label><Textarea maxLength={2000} rows={4} value={form.message} onChange={e=>change("message",e.target.value)} placeholder="Vous pouvez préciser brièvement votre demande."/></div>
- {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}<Button type="submit" className="w-full" disabled={busy}>{busy?"Envoi en cours…":"Transmettre ma demande"}</Button><p className="text-xs text-muted-foreground">Ces informations sont utilisées uniquement pour organiser votre prise de contact avec FO COM UES ILIAD.</p></form></>}</section></div></div>;
+ {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}<Button type="submit" className="w-full" disabled={busy}>{busy?"Envoi en cours…":"Transmettre ma demande"}</Button><p className="text-xs text-muted-foreground">Ces informations sont utilisées uniquement pour organiser votre prise de contact avec FO COM UES ILIAD.</p></form></>}</section></div><section className="rounded-2xl border border-amber-300/70 bg-amber-50/40 p-6"><h2 className="text-lg font-extrabold text-amber-900">🕯️ Les indices du calendrier de l'Avent</h2><p className="mt-1 text-sm text-muted-foreground">Chaque jour de décembre, l'indice du quiz se cache ici. Ouvrez la case du jour sur le calendrier de l'Avent, puis revenez le dévoiler.</p><div className="mt-4 grid gap-3 md:grid-cols-2"><IndiceAvent day={17}>L'employeur doit agir immédiatement pour le faire cesser, sans aucune mesure défavorable pour la victime ni pour les témoins.</IndiceAvent></div></section></div>;
 }

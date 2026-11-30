@@ -1,4 +1,5 @@
 import React from 'react';
+import IndiceAvent from "@/components/IndiceAvent";
 import { Link } from 'react-router-dom';
 import {
   ArrowDown,
@@ -276,6 +277,17 @@ const Adhesion = () => (
         </section>
       </div>
     </div>
+      <section className="mt-10 rounded-2xl border border-amber-300/70 bg-amber-50/40 p-6">
+        <h2 className="text-lg font-extrabold text-amber-900">🕯️ Les indices du calendrier de l'Avent</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Chaque jour de décembre, l'indice du quiz se cache ici. Ouvrez la case du jour sur le calendrier de l'Avent, puis revenez le dévoiler.
+        </p>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <IndiceAvent day={24}>
+            En grec, « celui qui défend la cause d'autrui ». C'est aussi le mot qui a donné son nom à l'organisation qui vous accueille.
+          </IndiceAvent>
+        </div>
+      </section>
   </main>
 );
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import IndiceAvent from "@/components/IndiceAvent";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -258,6 +259,21 @@ export default function DocumentsUtiles() {
             <p className="text-slate-500">Aucun document trouvé</p>
           </div>
         )}
+      </section>
+
+      <section className="mt-10 rounded-2xl border border-amber-300/70 bg-amber-50/40 p-6">
+        <h2 className="text-lg font-extrabold text-amber-900">🕯️ Les indices du calendrier de l'Avent</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Chaque jour de décembre, l'indice du quiz se cache ici. Ouvrez la case du jour sur le calendrier de l'Avent, puis revenez le dévoiler.
+        </p>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <IndiceAvent day={2}>
+            Article L3141-3 : comptez en jours ouvrables, pas calendaires. Cinq semaines par an se déguisent en fraction de mois.
+          </IndiceAvent>
+          <IndiceAvent day={11}>
+            Chaque année, sa revalorisation tombe en même temps que les bonnes résolutions.
+          </IndiceAvent>
+        </div>
       </section>
     </main>
   );
