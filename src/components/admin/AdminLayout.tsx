@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Newspaper, FileText, Users, Settings,
   LogOut, Menu, X, ChevronRight, Bell, Shield, BarChart3,
-  MessageSquare, Home, Eye, Clock, ExternalLink, ClipboardList, Mail, FolderOpen, CalendarDays, Sparkles, Bot, ShieldCheck, UserCog, Megaphone
+  MessageSquare, Home, Eye, Clock, ExternalLink, ClipboardList, Mail, FolderOpen, CalendarDays, Sparkles, Bot, ShieldCheck, UserCog, Megaphone, Gift
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAdminAuth } from "@/contexts/AdminAuthContext";
@@ -31,6 +31,7 @@ const navItems = [
   { path: adminPath("/sondages"),     label: "Sondages",        icon: ClipboardList },
   { path: adminPath("/newsletter"),   label: "Newsletter",      icon: Mail },
   { path: adminPath("/reclamations"), label: "Réclamations",    icon: FolderOpen },
+  { path: adminPath("/avent"),        label: "Calendrier de l'Avent", icon: Gift, roles: ["admin", "secretaire"] },
   { path: adminPath("/parametres"),   label: "Paramètres",      icon: Settings },
 ];
 

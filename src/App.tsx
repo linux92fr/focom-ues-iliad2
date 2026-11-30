@@ -84,6 +84,7 @@ const AdminPVDepot = lazy(() => import("./pages/admin/AdminPVDepot"));
 const AdminCampaigns = lazy(() => import("./pages/admin/AdminCampaigns"));
 const FormationPortal = lazy(() => import("./formation/FormationPortal"));
 const Avent = lazy(() => import("./pages/Avent"));
+const AdminAvent = lazy(() => import("./pages/admin/AdminAvent"));
 
 const queryClient = new QueryClient();
 
@@ -185,6 +186,7 @@ function App() {
                     <Route path={`/${ADMIN_BASE}/reclamations`} element={<AdminReclamations />} />
                     <Route path={`/${ADMIN_BASE}/agenda`} element={<AdminAgenda />} />
                     <Route path={`/${ADMIN_BASE}/pv`} element={<AdminPVDepot />} />
+                    <Route path={`/${ADMIN_BASE}/avent`} element={<AdminAvent />} />
                     <Route path="/recherche" element={<PVSearchPage />} />
                     <Route path="/recherche-pv" element={<PVSearchPage />} />
                     <Route path="/avent" element={<Avent />} />
