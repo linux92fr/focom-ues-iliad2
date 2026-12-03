@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { PageBreadcrumb } from "@/components/PageBreadcrumb";
 import { PortalPageHero } from "@/components/PortalPageHero";
@@ -10,12 +11,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import {
+  ClipboardList,
   ExternalLink,
   Eye,
   FilePenLine,
   FileText,
   FolderOpen,
   KeyRound,
+  ListChecks,
   Loader2,
   Lock,
   LogOut,
@@ -74,6 +77,7 @@ const canOpenInOnlyOffice = (doc: Doc) => ONLYOFFICE_EXTENSIONS.has(fileExtensio
 
 export default function EspaceDocuments() {
   const { user, loading: authLoading } = useAuth();
+  const navigate = useNavigate();
   const [documents, setDocuments] = useState<Doc[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [roles, setRoles] = useState<string[]>([]);
@@ -400,6 +404,30 @@ export default function EspaceDocuments() {
                 </div>
 
                 <div className="mt-auto flex flex-wrap gap-2">
+                  {doc.file_name === "Suivi_EP_FO.xlsx" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-2"
+                      onClick={() => navigate("/declarer-ep")}
+                    >
+                      <ClipboardList className="h-4 w-4" />
+                      Saisir un EP
+                    </Button>
+                  )}
+                  {doc.file_name === "Sondage_Reunion_FO_CSE2027.xlsx" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-2"
+                      onClick={() => navigate("/sondage-cse")}
+                    >
+                      <ListChecks className="h-4 w-4" />
+                      Indiquer ma participation
+                    </Button>
+                  )}
                   {doc.storage_provider === "supabase" && canOpenInOnlyOffice(doc) && canUseEditor && (
                     <>
                       <Button
