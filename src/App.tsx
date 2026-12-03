@@ -53,6 +53,8 @@ const SettingsPage = lazy(() => import("./pages/Settings"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const MesDocuments = lazy(() => import("./pages/MesDocuments"));
 const EspaceDocuments = lazy(() => import("./pages/EspaceDocuments"));
+const DeclarerEp = lazy(() => import("./pages/DeclarerEp"));
+const SondageCse = lazy(() => import("./pages/SondageCse"));
 const AdminAccessCodes = lazy(() => import("./pages/admin/AdminAccessCodes"));
 const AdminNao2026 = lazy(() => import("./pages/AdminNao2026"));
 const AdminParticipation = lazy(() => import("./pages/AdminParticipation"));
@@ -155,7 +157,9 @@ function App() {
                       <Route path="/profil" element={<Profile />} />
                       <Route path="/parametres" element={<SettingsPage />} />
                       <Route path="/mes-documents" element={<MesDocuments />} />
-          <Route path="/espace-documents" element={<EspaceDocuments />} />
+                      <Route path="/espace-documents" element={<EspaceDocuments />} />
+                      <Route path="/declarer-ep" element={<DeclarerEp />} />
+                      <Route path="/sondage-cse" element={<SondageCse />} />
                       <Route path="/reset-password" element={<ResetPassword />} />
                       <Route path="/auth" element={<Navigate to="/" replace />} />
                       <Route path="/mes-reclamations" element={<MesReclamations />} />
@@ -175,7 +179,7 @@ function App() {
                     <Route path={`/${ADMIN_BASE}/actualites/nouveau`} element={<NouvelArticle />} />
                     <Route path={`/${ADMIN_BASE}/actualites/:id/editer`} element={<EditArticle />} />
                     <Route path={`/${ADMIN_BASE}/documents`} element={<AdminDocuments />} />
-          <Route path={`/${ADMIN_BASE}/codes-acces`} element={<AdminAccessCodes />} />
+                    <Route path={`/${ADMIN_BASE}/codes-acces`} element={<AdminAccessCodes />} />
                     <Route path={`/${ADMIN_BASE}/adherents`} element={<AdminAdherents />} />
                     <Route path={`/${ADMIN_BASE}/parametres`} element={<AdminParametres />} />
                     <Route path={`/${ADMIN_BASE}/bilan`} element={<AdminBilan />} />
