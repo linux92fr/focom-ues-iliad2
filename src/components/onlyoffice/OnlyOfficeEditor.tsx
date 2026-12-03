@@ -21,6 +21,7 @@ interface OnlyOfficeEditorProps {
   title: string;
   mode?: "edit" | "view";
   onClose: () => void;
+  accessToken?: string | null;
 }
 
 const DOCUMENT_SERVER_URL = (
@@ -59,6 +60,7 @@ export default function OnlyOfficeEditor({
   title,
   mode = "edit",
   onClose,
+  accessToken,
 }: OnlyOfficeEditorProps) {
   const reactId = useId();
   const editorElementId = `onlyoffice-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -75,15 +77,19 @@ export default function OnlyOfficeEditor({
 
       try {
         await loadOnlyOfficeApi();
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        if (!session?.access_token) throw new Error("Session administrateur expirée.");
+        let sessionToken = accessToken ?? null;
+        if (!sessionToken) {
+          const {
+            data: { session },
+          } = await supabase.auth.getSession();
+          sessionToken = session?.access_token ?? null;
+        }
+        if (!sessionToken) throw new Error("Session expirée.");
 
         const response = await fetch(`${ONLYOFFICE_API_URL}/onlyoffice/config`, {
           method: "POST",
           headers: {
-            authorization: `Bearer ${session.access_token}`,
+            authorization: `Bearer ${sessionToken}`,
             "content-type": "application/json",
           },
           body: JSON.stringify({ documentId, mode }),
@@ -122,7 +128,7 @@ export default function OnlyOfficeEditor({
       editorRef.current?.destroyEditor?.();
       editorRef.current = null;
     };
-  }, [documentId, editorElementId, mode]);
+  }, [documentId, editorElementId, mode, accessToken]);
 
   return (
     <div
