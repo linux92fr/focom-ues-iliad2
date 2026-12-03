@@ -16,6 +16,7 @@ import {
   Scale,
   LogIn,
   Folder,
+  FileText,
 } from "lucide-react";
 import logoFocom from "@/assets/logo-focom.png";
 import { adminPath } from "@/lib/adminPath";
@@ -37,6 +38,7 @@ const actionNavItems = [
   { to: "/mes-reclamations", label: "Mes demandes", icon: AlertCircle, authOnly: true },
   { to: "/permanences", label: "Permanences FO", icon: Calendar, highlight: true },
   { to: "/mes-documents", label: "Mes documents", icon: Folder, authOnly: true },
+  { to: "/espace-documents", label: "Espace documents", icon: FileText, authOnly: true },
   { to: "/profil", label: "Espace adhérent", icon: UserCircle },
 ];
 
