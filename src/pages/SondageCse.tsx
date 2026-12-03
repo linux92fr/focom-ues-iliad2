@@ -1,0 +1,376 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { callXlsxForm, useXlsxFormIdentity, type SondageInfo } from "@/hooks/useXlsxForm";
+import { PageBreadcrumb } from "@/components/PageBreadcrumb";
+import { PortalPageHero } from "@/components/PortalPageHero";
+import XlsxFormGuestConnect from "@/components/XlsxFormGuestConnect";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { toast } from "sonner";
+import { AlertCircle, CalendarCheck, Loader2, Send } from "lucide-react";
+
+const NONE = "__none__";
+const fromSelect = (value: string) => (value === NONE ? "" : value);
+
+const formatMeetingDate = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleDateString("fr-FR", {
+        day: "2-digit",
+        month: "long",
+        year: "numeric",
+      })
+    : "";
+
+export default function SondageCse() {
+  const { user, authLoading, guest, setGuest, identified } = useXlsxFormIdentity();
+  const [info, setInfo] = useState<SondageInfo | null>(null);
+  const [loadingInfo, setLoadingInfo] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [titulaireSel, setTitulaireSel] = useState("");
+  const [meeting, setMeeting] = useState("");
+  const [statut, setStatut] = useState("");
+  const [mode, setMode] = useState("");
+  const [suppleant, setSuppleant] = useState("");
+  const [modeSuppleant, setModeSuppleant] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadInfo = useCallback(async () => {
+    if (!identified) return;
+    setLoadingInfo(true);
+    setLoadError(null);
+    try {
+      const data = await callXlsxForm<SondageInfo>("sondage-info", guest, {});
+      setInfo(data);
+      setTitulaireSel(data.me.titulaire || "");
+      setMeeting((current) => current || data.meetings[0]?.sheet || "");
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Impossible de charger le sondage.");
+    } finally {
+      setLoadingInfo(false);
+    }
+  }, [guest, identified]);
+
+  useEffect(() => {
+    if (!authLoading) void loadInfo();
+  }, [authLoading, loadInfo]);
+
+  const isAdmin = info?.me.isAdmin ?? false;
+  const myTitulaire = info?.me.titulaire ?? null;
+  // Un admin peut renseigner la ligne de n'importe quel titulaire ;
+  // les autres membres et invités ne peuvent modifier que leur propre ligne.
+  const activeTitulaire = isAdmin ? titulaireSel : myTitulaire || "";
+
+  const meetings = info?.meetings ?? [];
+  const meetingDate = useMemo(
+    () => meetings.find((item) => item.sheet === meeting)?.date ?? null,
+    [meetings, meeting],
+  );
+
+  // Préremplissage depuis la réponse déjà enregistrée dans le fichier.
+  useEffect(() => {
+    if (!info) return;
+    const isOwnLine = Boolean(myTitulaire) && (!isAdmin || titulaireSel === myTitulaire);
+    const saved = isOwnLine ? info.me.responses[meeting] : null;
+    if (saved) {
+      setStatut(saved.statut === "Disponible" || saved.statut === "Indisponible" ? saved.statut : "");
+      setMode(saved.mode || "");
+      setSuppleant(saved.suppleant || "");
+      setModeSuppleant(saved.modeSuppleant || "");
+    } else {
+      setStatut("");
+      setMode("");
+      setSuppleant("");
+      setModeSuppleant("");
+    }
+  }, [info, meeting, titulaireSel, isAdmin, myTitulaire]);
+
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!meeting) {
+      toast.error("Sélectionnez une réunion.");
+      return;
+    }
+    if (isAdmin && !activeTitulaire) {
+      toast.error("Sélectionnez le titulaire concerné.");
+      return;
+    }
+    if (statut !== "Disponible" && statut !== "Indisponible") {
+      toast.error("Indiquez si le titulaire est disponible ou non.");
+      return;
+    }
+    if (statut === "Disponible" && !mode) {
+      toast.error("Sélectionnez le mode de participation.");
+      return;
+    }
+    if (statut === "Indisponible" && (!suppleant || !modeSuppleant)) {
+      toast.error("Sélectionnez le suppléant remplaçant et son mode de participation.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await callXlsxForm("sondage-submit", guest, {
+        meeting,
+        statut,
+        mode: statut === "Disponible" ? mode : "",
+        suppleant: statut === "Indisponible" ? suppleant : "",
+        modeSuppleant: statut === "Indisponible" ? modeSuppleant : "",
+        ...(isAdmin && activeTitulaire ? { titulaire: activeTitulaire } : {}),
+      });
+      toast.success(
+        "Participation enregistrée pour la réunion du " +
+          (formatMeetingDate(meetingDate) || meeting) +
+          ".",
+      );
+      setInfo((current) => {
+        if (!current) return current;
+        const responses = { ...current.me.responses };
+        if (activeTitulaire === current.me.titulaire) {
+          responses[meeting] = {
+            statut,
+            mode: statut === "Disponible" ? mode : "",
+            suppleant: statut === "Indisponible" ? suppleant : "",
+            modeSuppleant: statut === "Indisponible" ? modeSuppleant : "",
+          };
+        }
+        return { ...current, me: { ...current.me, responses } };
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "L'enregistrement a échoué.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-medium text-slate-500 shadow-sm">
+          <Loader2 className="h-5 w-5 animate-spin text-red-600" />
+          Chargement du sondage…
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="min-h-screen overflow-x-hidden bg-slate-50 p-3 sm:p-4 lg:p-8">
+      <div className="mx-auto max-w-[900px] space-y-6">
+        <PageBreadcrumb steps={[{ label: "Sondage des réunions CSE" }]} />
+        <PortalPageHero
+          eyebrow="Réunions du CSE 2027"
+          title="Indiquer ma participation aux réunions du CSE."
+          description="Pour chaque réunion, indiquez si vous êtes disponible (visio ou présentiel) ou indisponible avec le suppléant remplaçant. La feuille de sondage est mise à jour automatiquement."
+          icon={CalendarCheck}
+        />
+
+        {!user && !guest ? (
+          <XlsxFormGuestConnect
+            onConnected={setGuest}
+            memberHint="Connectez-vous à votre espace membre pour indiquer votre participation, ou utilisez un code d'accès nominatif."
+          />
+        ) : loadingInfo ? (
+          <div className="flex items-center justify-center gap-3 rounded-2xl border border-slate-200/80 bg-white py-16 text-slate-400 shadow-sm">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            Chargement des réunions…
+          </div>
+        ) : loadError ? (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+            <p className="font-semibold">{loadError}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-3"
+              onClick={() => void loadInfo()}
+            >
+              Réessayer
+            </Button>
+          </div>
+        ) : info ? (
+          <>
+            {guest && !myTitulaire && !isAdmin && (
+              <section className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+                <p>
+                  Ce formulaire est réservé aux titulaires du CSE. Votre nom ne figure pas dans la
+                  liste des titulaires : contactez un administrateur si nécessaire.
+                </p>
+              </section>
+            )}
+
+            {guest && (myTitulaire || isAdmin) && (
+              <section className="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-sm font-semibold text-teal-900">
+                Accès invité : {guest.name}
+                {myTitulaire ? " — votre ligne de titulaire : " + myTitulaire : ""}
+              </section>
+            )}
+
+            {(myTitulaire || isAdmin) && (
+              <form onSubmit={handleSubmit} className="space-y-6">
+                <section className="space-y-5 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm">
+                  {isAdmin && (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-600">
+                        Titulaire concerné (mode administrateur) <span className="text-red-600">*</span>
+                      </Label>
+                      <Select
+                        value={titulaireSel || NONE}
+                        onValueChange={(value) => setTitulaireSel(fromSelect(value))}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Titulaire" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NONE}>Sélectionner…</SelectItem>
+                          {info.titulaires.map((value) => (
+                            <SelectItem key={value} value={value}>
+                              {value}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-600">
+                      Réunion <span className="text-red-600">*</span>
+                    </Label>
+                    <Select value={meeting} onValueChange={setMeeting}>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Réunion" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {meetings.map((item) => (
+                          <SelectItem key={item.sheet} value={item.sheet}>
+                            {[formatMeetingDate(item.date) || item.sheet, item.modality]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-xs font-semibold text-slate-600">
+                      Disponibilité <span className="text-red-600">*</span>
+                    </Label>
+                    <RadioGroup value={statut} onValueChange={setStatut} className="gap-3">
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="Disponible" id="statut-disponible" />
+                        <Label htmlFor="statut-disponible" className="cursor-pointer font-normal">
+                          Disponible
+                        </Label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem value="Indisponible" id="statut-indisponible" />
+                        <Label htmlFor="statut-indisponible" className="cursor-pointer font-normal">
+                          Indisponible
+                        </Label>
+                      </div>
+                    </RadioGroup>
+                  </div>
+
+                  {statut === "Disponible" && (
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-600">
+                        Mode de participation <span className="text-red-600">*</span>
+                      </Label>
+                      <Select value={mode || NONE} onValueChange={(value) => setMode(fromSelect(value))}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Mode" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NONE}>Sélectionner…</SelectItem>
+                          {info.modes.map((value) => (
+                            <SelectItem key={value} value={value}>
+                              {value}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  {statut === "Indisponible" && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold text-slate-600">
+                          Suppléant remplaçant <span className="text-red-600">*</span>
+                        </Label>
+                        <Select
+                          value={suppleant || NONE}
+                          onValueChange={(value) => setSuppleant(fromSelect(value))}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Suppléant" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NONE}>Sélectionner…</SelectItem>
+                            {info.suppleants.map((value) => (
+                              <SelectItem key={value} value={value}>
+                                {value}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label className="text-xs font-semibold text-slate-600">
+                          Mode de participation du suppléant{" "}
+                          <span className="text-red-600">*</span>
+                        </Label>
+                        <Select
+                          value={modeSuppleant || NONE}
+                          onValueChange={(value) => setModeSuppleant(fromSelect(value))}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Mode" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NONE}>Sélectionner…</SelectItem>
+                            {info.modes.map((value) => (
+                              <SelectItem key={value} value={value}>
+                                {value}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                <div className="flex flex-col items-end gap-2">
+                  <Button
+                    type="submit"
+                    disabled={submitting}
+                    className="gap-2 bg-[#13233A] text-white hover:bg-[#1c3557]"
+                  >
+                    {submitting ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Send className="h-4 w-4" />
+                    )}
+                    Enregistrer ma participation
+                  </Button>
+                  <p className="text-xs text-slate-400">
+                    Évitez de modifier ce fichier dans l'éditeur en ligne pendant la saisie.
+                  </p>
+                </div>
+              </form>
+            )}
+          </>
+        ) : null}
+      </div>
+    </main>
+  );
+}
