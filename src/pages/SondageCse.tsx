@@ -265,7 +265,7 @@ export default function SondageCse() {
                 <SelectContent>
                   {meetings.map((item) => (
                     <SelectItem key={item.sheet} value={item.sheet}>
-                      {formatMeetingDate(item.date) || item.sheet
+                      {formatMeetingDate(item.date) || item.sheet}
                     </SelectItem>
                   ))}
                 </SelectContent>
