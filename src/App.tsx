@@ -52,6 +52,7 @@ const Profile = lazy(() => import("./pages/Profile"));
 const SettingsPage = lazy(() => import("./pages/Settings"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const MesDocuments = lazy(() => import("./pages/MesDocuments"));
+const EspaceDocuments = lazy(() => import("./pages/EspaceDocuments"));
 const AdminNao2026 = lazy(() => import("./pages/AdminNao2026"));
 const AdminParticipation = lazy(() => import("./pages/AdminParticipation"));
 const AdminLogin = lazy(() => import("./pages/admin/AdminLogin"));
@@ -153,6 +154,7 @@ function App() {
                       <Route path="/profil" element={<Profile />} />
                       <Route path="/parametres" element={<SettingsPage />} />
                       <Route path="/mes-documents" element={<MesDocuments />} />
+          <Route path="/espace-documents" element={<EspaceDocuments />} />
                       <Route path="/reset-password" element={<ResetPassword />} />
                       <Route path="/auth" element={<Navigate to="/" replace />} />
                       <Route path="/mes-reclamations" element={<MesReclamations />} />
