@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { callXlsxForm, useXlsxFormIdentity, type SondageInfo } from "@/hooks/useXlsxForm";
+import {
+  callXlsxForm,
+  useXlsxFormIdentity,
+  type SondageInfo,
+  type SondageRecap,
+} from "@/hooks/useXlsxForm";
 import { PageBreadcrumb } from "@/components/PageBreadcrumb";
 import { PortalPageHero } from "@/components/PortalPageHero";
 import XlsxFormGuestConnect from "@/components/XlsxFormGuestConnect";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -14,7 +20,7 @@ import {
 } from "@/components/ui/select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { toast } from "sonner";
-import { AlertCircle, CalendarCheck, Loader2, Send } from "lucide-react";
+import { AlertCircle, CalendarCheck, ListChecks, Loader2, Send } from "lucide-react";
 
 const NONE = "__none__";
 const fromSelect = (value: string) => (value === NONE ? "" : value);
@@ -33,6 +39,8 @@ export default function SondageCse() {
   const [info, setInfo] = useState<SondageInfo | null>(null);
   const [loadingInfo, setLoadingInfo] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [recap, setRecap] = useState<SondageRecap | null>(null);
+  const [recapError, setRecapError] = useState(false);
   const [titulaireSel, setTitulaireSel] = useState("");
   const [meeting, setMeeting] = useState("");
   const [statut, setStatut] = useState("");
@@ -57,9 +65,21 @@ export default function SondageCse() {
     }
   }, [guest, identified]);
 
+  const loadRecap = useCallback(async () => {
+    if (!identified) return;
+    try {
+      const data = await callXlsxForm<SondageRecap>("sondage-recap", guest, {});
+      setRecap(data);
+      setRecapError(false);
+    } catch {
+      setRecapError(true);
+    }
+  }, [guest, identified]);
+
   useEffect(() => {
-    if (!authLoading) void loadInfo();
-  }, [authLoading, loadInfo]);
+    if (authLoading) return;
+    void loadInfo().then(() => void loadRecap());
+  }, [authLoading, loadInfo, loadRecap]);
 
   const isAdmin = info?.me.isAdmin ?? false;
   const myTitulaire = info?.me.titulaire ?? null;
@@ -141,12 +161,34 @@ export default function SondageCse() {
         }
         return { ...current, me: { ...current.me, responses } };
       });
+      // Mise à jour locale du tableau récapitulatif (sans recharger le fichier).
+      setRecap((current) => {
+        if (!current) return current;
+        const rows = current.recap[meeting] ?? [];
+        const updated = rows.map((row) =>
+          row.titulaire === activeTitulaire
+            ? {
+                ...row,
+                statut,
+                mode: statut === "Disponible" ? mode : "",
+                suppleant: statut === "Indisponible" ? suppleant : "",
+                modeSuppleant: statut === "Indisponible" ? modeSuppleant : "",
+              }
+            : row,
+        );
+        return { ...current, recap: { ...current.recap, [meeting]: updated } };
+      });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "L'enregistrement a échoué.");
     } finally {
       setSubmitting(false);
     }
   };
+
+  const recapRows = meeting && recap ? recap.recap[meeting] ?? [] : [];
+  const answeredCount = recapRows.filter(
+    (row) => row.statut === "Disponible" || row.statut === "Indisponible",
+  ).length;
 
   if (authLoading) {
     return (
@@ -195,16 +237,6 @@ export default function SondageCse() {
           </div>
         ) : info ? (
           <>
-            {guest && !myTitulaire && !isAdmin && (
-              <section className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
-                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
-                <p>
-                  Ce formulaire est réservé aux titulaires du CSE. Votre nom ne figure pas dans la
-                  liste des titulaires : contactez un administrateur si nécessaire.
-                </p>
-              </section>
-            )}
-
             {guest && (myTitulaire || isAdmin) && (
               <section className="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-sm font-semibold text-teal-900">
                 Accès invité : {guest.name}
@@ -212,13 +244,47 @@ export default function SondageCse() {
               </section>
             )}
 
+            {!myTitulaire && !isAdmin && (
+              <section className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
+                <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+                <p>
+                  La saisie est réservée aux titulaires du CSE. Votre nom ne figure pas dans la
+                  liste des titulaires, mais vous pouvez consulter les réponses ci-dessous.
+                </p>
+              </section>
+            )}
+
+            <section className="space-y-1.5 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm">
+              <Label className="text-xs font-semibold text-slate-600">
+                Réunion concernée <span className="text-red-600">*</span>
+              </Label>
+              <Select value={meeting} onValueChange={setMeeting}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Réunion" />
+                </SelectTrigger>
+                <SelectContent>
+                  {meetings.map((item) => (
+                    <SelectItem key={item.sheet} value={item.sheet}>
+                      {[formatMeetingDate(item.date) || item.sheet, item.modality]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-slate-400">
+                Sélectionnez une réunion pour saisir ou consulter les réponses la concernant.
+              </p>
+            </section>
+
             {(myTitulaire || isAdmin) && (
               <form onSubmit={handleSubmit} className="space-y-6">
                 <section className="space-y-5 rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm">
                   {isAdmin && (
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-slate-600">
-                        Titulaire concerné (mode administrateur) <span className="text-red-600">*</span>
+                        Titulaire concerné (mode administrateur){" "}
+                        <span className="text-red-600">*</span>
                       </Label>
                       <Select
                         value={titulaireSel || NONE}
@@ -238,26 +304,6 @@ export default function SondageCse() {
                       </Select>
                     </div>
                   )}
-
-                  <div className="space-y-1.5">
-                    <Label className="text-xs font-semibold text-slate-600">
-                      Réunion <span className="text-red-600">*</span>
-                    </Label>
-                    <Select value={meeting} onValueChange={setMeeting}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Réunion" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {meetings.map((item) => (
-                          <SelectItem key={item.sheet} value={item.sheet}>
-                            {[formatMeetingDate(item.date) || item.sheet, item.modality]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
 
                   <div className="space-y-2">
                     <Label className="text-xs font-semibold text-slate-600">
@@ -368,6 +414,104 @@ export default function SondageCse() {
                 </div>
               </form>
             )}
+
+            <section className="rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-start gap-3">
+                  <ListChecks className="mt-0.5 h-5 w-5 shrink-0 text-teal-600" />
+                  <div>
+                    <h2 className="text-sm font-extrabold text-slate-900">Qui a répondu ?</h2>
+                    <p className="text-xs text-slate-500">
+                      Réponses enregistrées dans la feuille pour la réunion sélectionnée.
+                    </p>
+                  </div>
+                </div>
+                {recapRows.length > 0 && (
+                  <Badge variant="secondary" className="shrink-0">
+                    {answeredCount} / {recapRows.length} réponses
+                  </Badge>
+                )}
+              </div>
+
+              {recapError ? (
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+                  <p>Impossible de charger le tableau des réponses.</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="mt-3"
+                    onClick={() => void loadRecap()}
+                  >
+                    Réessayer
+                  </Button>
+                </div>
+              ) : !recap ? (
+                <div className="flex items-center justify-center gap-3 py-8 text-sm text-slate-400">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Chargement des réponses…
+                </div>
+              ) : recapRows.length === 0 ? (
+                <p className="py-4 text-sm text-slate-400">
+                  Sélectionnez une réunion pour voir les réponses.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-sm">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-500">
+                        <th className="py-2 pr-4 font-semibold">Titulaire</th>
+                        <th className="py-2 pr-4 font-semibold">Réponse</th>
+                        <th className="py-2 font-semibold">Participation</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {recapRows.map((row) => (
+                        <tr
+                          key={row.titulaire}
+                          className={
+                            "border-b border-slate-100 last:border-b-0" +
+                            (row.titulaire === myTitulaire ? " bg-teal-50/50" : "")
+                          }
+                        >
+                          <td className="py-2.5 pr-4 font-medium text-slate-900">
+                            {row.titulaire}
+                            {row.titulaire === myTitulaire ? (
+                              <span className="ml-2 text-xs font-semibold text-teal-700">
+                                (vous)
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="py-2.5 pr-4">
+                            {row.statut === "Disponible" ? (
+                              <span className="inline-block rounded-full bg-teal-50 px-2.5 py-0.5 text-xs font-bold text-teal-700">
+                                Disponible
+                              </span>
+                            ) : row.statut === "Indisponible" ? (
+                              <span className="inline-block rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-700">
+                                Indisponible
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-400">Pas encore répondu</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 text-slate-600">
+                            {row.statut === "Disponible"
+                              ? row.mode || "—"
+                              : row.statut === "Indisponible"
+                                ? row.suppleant
+                                  ? row.suppleant +
+                                    (row.modeSuppleant ? " (" + row.modeSuppleant + ")" : "")
+                                  : "—"
+                                : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           </>
         ) : null}
       </div>
