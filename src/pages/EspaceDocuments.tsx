@@ -1,0 +1,314 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/hooks/useAuth";
+import { PageBreadcrumb } from "@/components/PageBreadcrumb";
+import { PortalPageHero } from "@/components/PortalPageHero";
+import OnlyOfficeEditor from "@/components/onlyoffice/OnlyOfficeEditor";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { supabase } from "@/integrations/supabase/client";
+import { toast } from "sonner";
+import {
+  ExternalLink,
+  Eye,
+  FilePenLine,
+  FileText,
+  FolderOpen,
+  Loader2,
+  Lock,
+  Search,
+} from "lucide-react";
+
+type Category = { id: string; name: string };
+
+type Doc = {
+  id: string;
+  title: string;
+  description: string | null;
+  file_name: string;
+  file_size: number | null;
+  file_type: string | null;
+  storage_provider: string;
+  created_at: string;
+  document_categories?: { name: string } | null;
+};
+
+const ONLYOFFICE_EXTENSIONS = new Set([
+  "doc",
+  "docx",
+  "odt",
+  "rtf",
+  "txt",
+  "xls",
+  "xlsx",
+  "ods",
+  "csv",
+  "ppt",
+  "pptx",
+  "odp",
+  "pdf",
+]);
+const EDITOR_ROLES = ["admin", "representant", "gestionnaire_documents"];
+const NO_CATEGORY = "all";
+const UNCATEGORIZED = "__none__";
+
+const formatSize = (bytes?: number | null) =>
+  !bytes
+    ? "—"
+    : bytes < 1024 * 1024
+      ? `${Math.round(bytes / 1024)} Ko`
+      : `${(bytes / 1024 / 1024).toFixed(1)} Mo`;
+
+const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "short", year: "numeric" });
+
+const fileExtension = (fileName: string) => fileName.split(".").pop()?.toLowerCase() ?? "";
+
+const canOpenInOnlyOffice = (doc: Doc) => ONLYOFFICE_EXTENSIONS.has(fileExtension(doc.file_name));
+
+export default function EspaceDocuments() {
+  const { user, loading: authLoading } = useAuth();
+  const [documents, setDocuments] = useState<Doc[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [roles, setRoles] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string>(NO_CATEGORY);
+  const [editor, setEditor] = useState<{ doc: Doc; mode: "view" | "edit" } | null>(null);
+
+  const canUseEditor = roles.some((role) => EDITOR_ROLES.includes(role));
+
+  const fetchData = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    const [docsResult, catsResult, rolesResult] = await Promise.all([
+      supabase
+        .from("documents")
+        .select(
+          "id,title,description,file_name,file_size,file_type,storage_provider,created_at,is_archived,document_categories(name)",
+        )
+        .eq("is_archived", false)
+        .order("created_at", { ascending: false }),
+      supabase.from("document_categories").select("id,name").order("name"),
+      supabase.from("user_roles").select("role").eq("user_id", user.id),
+    ]);
+    if (docsResult.error) {
+      toast.error("Impossible de charger les documents.");
+    } else {
+      setDocuments((docsResult.data ?? []) as Doc[]);
+    }
+    if (!catsResult.error) setCategories((catsResult.data ?? []) as Category[]);
+    if (!rolesResult.error) {
+      setRoles(((rolesResult.data ?? []) as { role: string }[]).map((row) => row.role));
+    }
+    setLoading(false);
+  }, [user]);
+
+  useEffect(() => {
+    if (!authLoading) void fetchData();
+  }, [authLoading, fetchData]);
+
+  const filtered = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return documents.filter((doc) => {
+      if (selectedCategory !== NO_CATEGORY) {
+        const name = doc.document_categories?.name ?? "";
+        if (selectedCategory === UNCATEGORIZED) {
+          if (name) return false;
+        } else if (name !== selectedCategory) {
+          return false;
+        }
+      }
+      if (!query) return true;
+      return (
+        doc.title.toLowerCase().includes(query) ||
+        (doc.file_name || "").toLowerCase().includes(query) ||
+        (doc.description || "").toLowerCase().includes(query)
+      );
+    });
+  }, [documents, searchQuery, selectedCategory]);
+
+  const handleOpenInKdrive = async (doc: Doc) => {
+    const { data, error } = await supabase.functions.invoke("documents-kdrive?action=weburl", {
+      body: { documentId: doc.id },
+    });
+    if (error || !data?.url) return toast.error("Lien kDrive indisponible");
+    window.open(data.url as string, "_blank", "noopener,noreferrer");
+  };
+
+  if (authLoading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 text-sm font-medium text-slate-500 shadow-sm">
+          <Loader2 className="h-5 w-5 animate-spin text-red-600" />
+          Chargement de l'espace documents…
+        </div>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <main className="min-h-screen overflow-x-hidden bg-slate-50 p-3 sm:p-4 lg:p-8">
+        <div className="mx-auto max-w-[1000px] space-y-6">
+          <PageBreadcrumb steps={[{ label: "Espace documents" }]} />
+          <PortalPageHero
+            eyebrow="Espace de travail"
+            title="Les documents du syndicat, modifiables en ligne."
+            description="Connectez-vous pour consulter et modifier les documents partagés directement dans votre navigateur, sans rien installer."
+            icon={Lock}
+          />
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-7 text-center shadow-sm sm:p-10">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-500">
+              <Lock className="h-7 w-7" />
+            </div>
+            <h2 className="mt-5 text-xl font-extrabold text-slate-900">Connexion requise</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">
+              L'édition en ligne est réservée aux membres connectés (administrateurs, représentants
+              et gestionnaires de documents).
+            </p>
+          </section>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <main className="min-h-screen overflow-x-hidden bg-slate-50 p-3 sm:p-4 lg:p-8">
+      <div className="mx-auto max-w-[1100px] space-y-6">
+        <PageBreadcrumb steps={[{ label: "Espace documents" }]} />
+        <PortalPageHero
+          eyebrow="Espace de travail"
+          title="Les documents du syndicat, modifiables en ligne."
+          description="Consultez et modifiez les documents partagés directement dans votre navigateur avec ONLYOFFICE, sans rien installer."
+          icon={FilePenLine}
+        />
+
+        {!canUseEditor && (
+          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
+            L'édition en ligne est réservée aux administrateurs, représentants et gestionnaires de
+            documents. Vous pouvez parcourir la liste ci-dessous.
+          </section>
+        )}
+
+        <section className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <Input
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Rechercher un document…"
+              className="pl-9"
+            />
+          </div>
+          <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+            <SelectTrigger className="w-full sm:w-52">
+              <SelectValue placeholder="Catégorie" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_CATEGORY}>Toutes les catégories</SelectItem>
+              <SelectItem value={UNCATEGORIZED}>Sans catégorie</SelectItem>
+              {categories.map((category) => (
+                <SelectItem key={category.id} value={category.name}>
+                  {category.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </section>
+
+        {loading ? (
+          <div className="flex items-center justify-center gap-3 rounded-2xl border border-slate-200/80 bg-white py-16 text-slate-400 shadow-sm">
+            <Loader2 className="h-5 w-5 animate-spin" />
+            Chargement…
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200/80 bg-white py-16 text-center shadow-sm">
+            <FolderOpen className="mx-auto mb-3 h-12 w-12 text-slate-300" />
+            <p className="text-slate-500">Aucun document trouvé</p>
+          </div>
+        ) : (
+          <section className="grid gap-4 sm:grid-cols-2">
+            {filtered.map((doc) => (
+              <article
+                key={doc.id}
+                className="flex flex-col gap-3 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="mt-0.5 rounded-xl bg-slate-100 p-2 text-slate-500">
+                    <FileText className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-sm font-extrabold text-slate-900">
+                      {doc.title}
+                    </h2>
+                    <p className="truncate text-xs text-slate-400">{doc.file_name}</p>
+                  </div>
+                  <Badge variant="secondary" className="shrink-0 text-[10px]">
+                    {doc.document_categories?.name || "Sans catégorie"}
+                  </Badge>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                  <span>{formatDate(doc.created_at)}</span>
+                  <span>{formatSize(doc.file_size)}</span>
+                  <span className="font-medium text-slate-400">
+                    {doc.storage_provider === "kdrive" ? "kDrive" : "Stockage syndicat"}
+                  </span>
+                </div>
+
+                <div className="mt-auto flex flex-wrap gap-2">
+                  {canOpenInOnlyOffice(doc) && canUseEditor && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-2"
+                        onClick={() => setEditor({ doc, mode: "view" })}
+                      >
+                        <Eye className="h-4 w-4" />
+                        Consulter
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="gap-2 bg-[#13233A] text-white hover:bg-[#1c3557]"
+                        onClick={() => setEditor({ doc, mode: "edit" })}
+                      >
+                        <FilePenLine className="h-4 w-4" />
+                        Modifier en ligne
+                      </Button>
+                    </>
+                  )}
+                  {doc.storage_provider === "kdrive" && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-2"
+                      onClick={() => handleOpenInKdrive(doc)}
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                      Ouvrir dans kDrive
+                    </Button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </section>
+        )}
+      </div>
+
+      {editor && (
+        <OnlyOfficeEditor
+          documentId={editor.doc.id}
+          title={editor.doc.title || editor.doc.file_name}
+          mode={editor.mode}
+          onClose={() => setEditor(null)}
+        />
+      )}
+    </main>
+  );
+}
