@@ -18,6 +18,7 @@ import {
   Loader2,
   Lock,
   Search,
+  Upload,
 } from "lucide-react";
 
 type Category = { id: string; name: string };
@@ -76,6 +77,7 @@ export default function EspaceDocuments() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>(NO_CATEGORY);
   const [editor, setEditor] = useState<{ doc: Doc; mode: "view" | "edit" } | null>(null);
+  const [migratingId, setMigratingId] = useState<string | null>(null);
 
   const canUseEditor = roles.some((role) => EDITOR_ROLES.includes(role));
 
@@ -135,6 +137,17 @@ export default function EspaceDocuments() {
     });
     if (error || !data?.url) return toast.error("Lien kDrive indisponible");
     window.open(data.url as string, "_blank", "noopener,noreferrer");
+  };
+
+  const handleMigrateKdrive = async (doc: Doc) => {
+    setMigratingId(doc.id);
+    const { data, error } = await supabase.functions.invoke("documents-kdrive?action=migrate", {
+      body: { documentId: doc.id },
+    });
+    setMigratingId(null);
+    if (error || !data?.success) return toast.error(data?.error || "Migration impossible");
+    toast.success("Document migré : édition en ligne disponible");
+    await fetchData();
   };
 
   if (authLoading) {
@@ -281,6 +294,22 @@ export default function EspaceDocuments() {
                         Modifier en ligne
                       </Button>
                     </>
+                  )}
+                  {doc.storage_provider === "kdrive" && canUseEditor && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="gap-2 bg-teal-600 hover:bg-teal-700 text-white"
+                      disabled={migratingId === doc.id}
+                      onClick={() => handleMigrateKdrive(doc)}
+                    >
+                      {migratingId === doc.id ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Upload className="h-4 w-4" />
+                      )}
+                      Migrer vers OnlyOffice
+                    </Button>
                   )}
                   {doc.storage_provider === "kdrive" && (
                     <Button

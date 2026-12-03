@@ -48,6 +48,7 @@ export default function AdminDocuments() {
   const [showArchived, setShowArchived] = useState(false);
   const [modal, setModal] = useState<{ mode: ModalMode; item?: Doc } | null>(null);
   const [onlyOfficeDoc, setOnlyOfficeDoc] = useState<Doc | null>(null);
+  const [migrating, setMigrating] = useState(false);
   const [form, setForm] = useState<FormState>(emptyForm());
 
   const loadData = async () => {
@@ -185,6 +186,18 @@ export default function AdminDocuments() {
     window.open(data.url as string, "_blank", "noopener,noreferrer");
   };
 
+  const handleMigrateKdrive = async (doc: Doc) => {
+    setMigrating(true);
+    const { data, error } = await supabase.functions.invoke("documents-kdrive?action=migrate", {
+      body: { documentId: doc.id },
+    });
+    setMigrating(false);
+    if (error || !data?.success) return toast.error(data?.error || "Migration impossible");
+    toast.success("Document migré vers Supabase : édition OnlyOffice disponible");
+    setModal(null);
+    await loadData();
+  };
+
   const canOpenInOnlyOffice = (doc: Doc) =>
     doc.storage_provider === "supabase" &&
     ONLYOFFICE_EXTENSIONS.has((doc.file_name.split(".").pop() || "").toLowerCase());
@@ -222,8 +235,14 @@ export default function AdminDocuments() {
                     <div className="flex justify-between text-sm"><span className="text-slate-500">Taille</span><span>{formatSize(modal.item.file_size)}</span></div>
                     <div className="flex justify-between text-sm"><span className="text-slate-500">Date</span><span>{formatDate(modal.item.created_at)}</span></div>
                     <Button onClick={() => handleDownload(modal.item!)} className="w-full mt-2 bg-teal-600 hover:bg-teal-700 text-white gap-2"><Download className="w-4 h-4" />Télécharger</Button>
-                    {canOpenInOnlyOffice(modal.item) && (
+                    {modal.item.storage_provider === "supabase" && canOpenInOnlyOffice(modal.item) && (
                       <Button onClick={() => setOnlyOfficeDoc(modal.item!)} className="w-full gap-2 bg-[#13233A] text-white hover:bg-[#1c3557]"><FilePenLine className="w-4 h-4" />Modifier dans ONLYOFFICE</Button>
+                    )}
+                    {modal.item.storage_provider === "kdrive" && (
+                      <Button onClick={() => handleMigrateKdrive(modal.item!)} disabled={migrating} className="w-full gap-2 bg-teal-600 hover:bg-teal-700 text-white">
+                        {migrating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                        Migrer vers OnlyOffice (Supabase)
+                      </Button>
                     )}
                     {modal.item.storage_provider === "kdrive" && (
                       <Button onClick={() => handleOpenInKdrive(modal.item!)} variant="outline" className="w-full gap-2"><ExternalLink className="w-4 h-4" />Ouvrir dans kDrive (édition OnlyOffice)</Button>
