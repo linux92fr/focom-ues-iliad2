@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   LayoutDashboard, Newspaper, FileText, Users, Settings,
   LogOut, Menu, X, ChevronRight, Bell, Shield, BarChart3,
-  MessageSquare, Home, Eye, Clock, ExternalLink, ClipboardList, Mail, FolderOpen, CalendarDays, Sparkles, Bot, ShieldCheck, UserCog, Megaphone, Gift
+  MessageSquare, Home, Eye, Clock, ExternalLink, ClipboardList, Mail, FolderOpen, CalendarDays, Sparkles, Bot, ShieldCheck, UserCog, Megaphone, Gift,
+  KeyRound
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAdminAuth } from "@/contexts/AdminAuthContext";
@@ -19,6 +20,7 @@ const navItems = [
   { path: adminPath("/ai"),            label: "Studio IA",        icon: Sparkles },
   { path: adminPath("/assistant-ia"),  label: "Assistant IA",     icon: Bot, roles: ["admin", "redacteur"] },
   { path: adminPath("/documents"),    label: "Documents",       icon: FileText },
+  { path: adminPath("/codes-acces"),   label: "Codes d'accès",   icon: KeyRound, roles: ["admin"] },
   { path: adminPath("/adherents"),    label: "Adhérents",       icon: Users },
   { path: adminPath("/autorisations"), label: "Gestion des autorisations", icon: ShieldCheck, roles: ["admin"] },
   { path: adminPath("/utilisateurs-smart"), label: "Utilisateurs Smart", icon: UserCog, roles: ["admin"] },

@@ -23,6 +23,40 @@ const ALLOWED_ROLES = (process.env.ONLYOFFICE_ALLOWED_ROLES || "admin,representa
   .map((role) => role.trim())
   .filter(Boolean);
 
+// Permissions des invités (accès par code nominatif) : parité avec le rôle représentant.
+const GUEST_PERMISSIONS = {
+  can_view: true,
+  can_edit: true,
+  can_download: true,
+  can_print: false,
+  can_comment: true,
+  can_review: true,
+};
+
+function decodeBearerPayload(token) {
+  try {
+    const decoded = jwt.decode(token);
+    return decoded && typeof decoded === "object" ? decoded : null;
+  } catch {
+    return null;
+  }
+}
+
+function verifyGuestToken(token) {
+  const verified = jwt.verify(token, ONLYOFFICE_JWT_SECRET, { algorithms: ["HS256"] });
+  if (!verified || verified.kind !== "guest" || !verified.name) {
+    throw new HttpError(401, "Session invitée invalide.");
+  }
+  return verified;
+}
+
+function signGuestToken(codeId, name) {
+  return jwt.sign({ kind: "guest", codeId, name }, ONLYOFFICE_JWT_SECRET, {
+    algorithm: "HS256",
+    expiresIn: "12h",
+  });
+}
+
 const EDITOR_TYPES = {
   doc: "word",
   docm: "word",
@@ -128,6 +162,15 @@ async function resolveOnlyOfficePermissions(userId) {
 
 async function requireEditorUser(request) {
   const token = bearerToken(request);
+  const bearerPayload = decodeBearerPayload(token);
+  if (bearerPayload && bearerPayload.kind === "guest") {
+    const guest = verifyGuestToken(token);
+    return {
+      token: null,
+      user: { id: `guest-${guest.codeId}`, user_metadata: { display_name: guest.name } },
+      permissions: GUEST_PERMISSIONS,
+    };
+  }
   const userResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: {
       apikey: SUPABASE_ANON_KEY,
@@ -268,6 +311,62 @@ app.get("/api/onlyoffice/health", async (_request, response) => {
   }
 });
 
+app.post("/api/onlyoffice/guest-session", async (request, response, next) => {
+  try {
+    const code = String(request.body?.code ?? "").trim().toUpperCase();
+    const name = String(request.body?.name ?? "").trim().slice(0, 80);
+    if (!/^[A-Z0-9]{4,16}$/.test(code)) throw new HttpError(400, "Code d'accès invalide.");
+    if (name.length < 2) throw new HttpError(400, "Merci d'indiquer votre nom complet.");
+
+    const rows = await serviceRoleRows(
+      "document_access_codes",
+      `select=id,code,full_name,revoked_at&code=eq.${encodeURIComponent(code)}`,
+    );
+    const invite = rows[0];
+    if (!invite || invite.revoked_at) {
+      throw new HttpError(403, "Code d'accès invalide ou révoqué.");
+    }
+
+    const normalize = (value) =>
+      String(value ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+    if (invite.full_name) {
+      if (normalize(invite.full_name) !== normalize(name)) {
+        throw new HttpError(403, "Ce code d'accès est nominatif : le nom saisi ne correspond pas.");
+      }
+    } else {
+      const bindResponse = await fetch(
+        `${SUPABASE_URL}/rest/v1/document_access_codes?id=eq.${encodeURIComponent(invite.id)}`,
+        {
+          method: "PATCH",
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+            authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            "content-type": "application/json",
+            prefer: "return=minimal",
+          },
+          body: JSON.stringify({ full_name: name }),
+        },
+      );
+      if (!bindResponse.ok) throw new HttpError(500, "Impossible d'enregistrer votre nom.");
+    }
+
+    void fetch(`${SUPABASE_URL}/rest/v1/document_access_codes?id=eq.${encodeURIComponent(invite.id)}`, {
+      method: "PATCH",
+      headers: {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        "content-type": "application/json",
+        prefer: "return=minimal",
+      },
+      body: JSON.stringify({ last_used_at: new Date().toISOString() }),
+    });
+
+    response.json({ token: signGuestToken(invite.id, name), name });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post("/api/onlyoffice/config", async (request, response, next) => {
   try {
     const { token, user, permissions } = await requireEditorUser(request);
@@ -280,7 +379,9 @@ app.post("/api/onlyoffice/config", async (request, response, next) => {
       throw new HttpError(400, "Identifiant de document invalide.");
     }
 
-    const document = await loadDocument(documentId, token);
+    const document = token
+      ? await loadDocument(documentId, token)
+      : await loadDocumentWithServiceRole(documentId);
     const extension = fileExtension(document.file_name);
     const documentType = EDITOR_TYPES[extension];
     if (!documentType) throw new HttpError(415, "Ce format n'est pas pris en charge par ONLYOFFICE.");

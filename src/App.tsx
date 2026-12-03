@@ -53,6 +53,7 @@ const SettingsPage = lazy(() => import("./pages/Settings"));
 const ResetPassword = lazy(() => import("./pages/ResetPassword"));
 const MesDocuments = lazy(() => import("./pages/MesDocuments"));
 const EspaceDocuments = lazy(() => import("./pages/EspaceDocuments"));
+const AdminAccessCodes = lazy(() => import("./pages/admin/AdminAccessCodes"));
 const AdminNao2026 = lazy(() => import("./pages/AdminNao2026"));
 const AdminParticipation = lazy(() => import("./pages/AdminParticipation"));
 const AdminLogin = lazy(() => import("./pages/admin/AdminLogin"));
@@ -174,6 +175,7 @@ function App() {
                     <Route path={`/${ADMIN_BASE}/actualites/nouveau`} element={<NouvelArticle />} />
                     <Route path={`/${ADMIN_BASE}/actualites/:id/editer`} element={<EditArticle />} />
                     <Route path={`/${ADMIN_BASE}/documents`} element={<AdminDocuments />} />
+          <Route path={`/${ADMIN_BASE}/codes-acces`} element={<AdminAccessCodes />} />
                     <Route path={`/${ADMIN_BASE}/adherents`} element={<AdminAdherents />} />
                     <Route path={`/${ADMIN_BASE}/parametres`} element={<AdminParametres />} />
                     <Route path={`/${ADMIN_BASE}/bilan`} element={<AdminBilan />} />

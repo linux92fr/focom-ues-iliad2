@@ -15,8 +15,10 @@ import {
   FilePenLine,
   FileText,
   FolderOpen,
+  KeyRound,
   Loader2,
   Lock,
+  LogOut,
   Search,
   Upload,
 } from "lucide-react";
@@ -51,6 +53,8 @@ const ONLYOFFICE_EXTENSIONS = new Set([
   "pdf",
 ]);
 const EDITOR_ROLES = ["admin", "representant", "gestionnaire_documents"];
+const GUEST_STORAGE_KEY = "espace-documents-guest";
+const ONLYOFFICE_API_URL = (import.meta.env.VITE_ONLYOFFICE_API_URL || "/api").replace(/\/+$/, "");
 const NO_CATEGORY = "all";
 const UNCATEGORIZED = "__none__";
 
@@ -78,11 +82,15 @@ export default function EspaceDocuments() {
   const [selectedCategory, setSelectedCategory] = useState<string>(NO_CATEGORY);
   const [editor, setEditor] = useState<{ doc: Doc; mode: "view" | "edit" } | null>(null);
   const [migratingId, setMigratingId] = useState<string | null>(null);
+  const [guest, setGuest] = useState<{ token: string; name: string } | null>(null);
+  const [guestCode, setGuestCode] = useState("");
+  const [guestName, setGuestName] = useState("");
+  const [guestLoading, setGuestLoading] = useState(false);
 
-  const canUseEditor = roles.some((role) => EDITOR_ROLES.includes(role));
+  const canUseEditor = !!guest || roles.some((role) => EDITOR_ROLES.includes(role));
 
   const fetchData = useCallback(async () => {
-    if (!user) return;
+    if (!user && !guest) return;
     setLoading(true);
     const [docsResult, catsResult, rolesResult] = await Promise.all([
       supabase
@@ -93,7 +101,9 @@ export default function EspaceDocuments() {
         .eq("is_archived", false)
         .order("created_at", { ascending: false }),
       supabase.from("document_categories").select("id,name").order("name"),
-      supabase.from("user_roles").select("role").eq("user_id", user.id),
+      user
+        ? supabase.from("user_roles").select("role").eq("user_id", user.id)
+        : Promise.resolve({ data: [] as { role: string }[], error: null }),
     ]);
     if (docsResult.error) {
       toast.error("Impossible de charger les documents.");
@@ -101,15 +111,74 @@ export default function EspaceDocuments() {
       setDocuments((docsResult.data ?? []) as Doc[]);
     }
     if (!catsResult.error) setCategories((catsResult.data ?? []) as Category[]);
-    if (!rolesResult.error) {
+    if (rolesResult && !rolesResult.error) {
       setRoles(((rolesResult.data ?? []) as { role: string }[]).map((row) => row.role));
     }
     setLoading(false);
-  }, [user]);
+  }, [user, guest]);
 
   useEffect(() => {
     if (!authLoading) void fetchData();
   }, [authLoading, fetchData]);
+
+  const connectGuest = async (code: string, name: string, silent = false) => {
+    const cleanCode = code.trim().toUpperCase();
+    const cleanName = name.trim();
+    if (!cleanCode || !cleanName) {
+      if (!silent) toast.error("Code d'accès et nom requis.");
+      return;
+    }
+    setGuestLoading(true);
+    try {
+      const response = await fetch(`${ONLYOFFICE_API_URL}/onlyoffice/guest-session`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ code: cleanCode, name: cleanName }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        token?: string;
+        name?: string;
+        error?: string;
+      };
+      if (!response.ok || !payload.token || !payload.name) {
+        throw new Error(payload.error || "Connexion impossible.");
+      }
+      window.localStorage.setItem(
+        GUEST_STORAGE_KEY,
+        JSON.stringify({ code: cleanCode, name: payload.name }),
+      );
+      setGuest({ token: payload.token, name: payload.name });
+      if (!silent) toast.success(`Bienvenue ${payload.name}`);
+    } catch (error) {
+      window.localStorage.removeItem(GUEST_STORAGE_KEY);
+      setGuest(null);
+      if (!silent) {
+        toast.error(error instanceof Error ? error.message : "Connexion impossible.");
+      }
+    } finally {
+      setGuestLoading(false);
+    }
+  };
+
+  // Reconnexion silencieuse d'un invité déjà identifié (code mémorisé localement).
+  useEffect(() => {
+    if (authLoading || user) return;
+    const stored = window.localStorage.getItem(GUEST_STORAGE_KEY);
+    if (!stored) return;
+    try {
+      const parsed = JSON.parse(stored) as { code?: string; name?: string };
+      if (parsed?.code && parsed?.name) void connectGuest(parsed.code, parsed.name, true);
+    } catch {
+      window.localStorage.removeItem(GUEST_STORAGE_KEY);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authLoading, user]);
+
+  const handleGuestLogout = () => {
+    window.localStorage.removeItem(GUEST_STORAGE_KEY);
+    setGuest(null);
+    toast.success("Accès invité terminé.");
+  };
 
   const filtered = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -161,7 +230,7 @@ export default function EspaceDocuments() {
     );
   }
 
-  if (!user) {
+  if (!user && !guest) {
     return (
       <main className="min-h-screen overflow-x-hidden bg-slate-50 p-3 sm:p-4 lg:p-8">
         <div className="mx-auto max-w-[1000px] space-y-6">
@@ -182,6 +251,47 @@ export default function EspaceDocuments() {
               et gestionnaires de documents).
             </p>
           </section>
+
+          <section className="rounded-3xl border border-slate-200/80 bg-white p-7 text-center shadow-sm sm:p-10">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-50 text-teal-600">
+              <KeyRound className="h-7 w-7" />
+            </div>
+            <h2 className="mt-5 text-xl font-extrabold text-slate-900">Accès invité avec code</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">
+              Vous avez reçu un code d'accès individuel ? Saisissez-le avec votre nom complet pour
+              consulter et modifier les documents en ligne. Vos modifications sont enregistrées
+              automatiquement et nominatives.
+            </p>
+            <form
+              className="mx-auto mt-6 grid max-w-md gap-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void connectGuest(guestCode, guestName);
+              }}
+            >
+              <Input
+                value={guestCode}
+                onChange={(event) => setGuestCode(event.target.value.toUpperCase())}
+                placeholder="Code d'accès (ex. A7K2M9QP)"
+                autoCapitalize="characters"
+                autoCorrect="off"
+                spellCheck={false}
+              />
+              <Input
+                value={guestName}
+                onChange={(event) => setGuestName(event.target.value)}
+                placeholder="Votre nom complet"
+              />
+              <Button
+                type="submit"
+                disabled={guestLoading}
+                className="gap-2 bg-teal-600 text-white hover:bg-teal-700"
+              >
+                {guestLoading && <Loader2 className="h-4 w-4 animate-spin" />}
+                Accéder aux documents
+              </Button>
+            </form>
+          </section>
         </div>
       </main>
     );
@@ -197,6 +307,24 @@ export default function EspaceDocuments() {
           description="Consultez et modifiez les documents partagés directement dans votre navigateur avec ONLYOFFICE, sans rien installer."
           icon={FilePenLine}
         />
+
+        {guest && (
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-teal-200 bg-teal-50 p-4">
+            <p className="text-sm font-semibold text-teal-900">
+              Accès invité : {guest.name} — modifications enregistrées sous ce nom.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-2"
+              onClick={handleGuestLogout}
+            >
+              <LogOut className="h-4 w-4" />
+              Quitter l'accès invité
+            </Button>
+          </section>
+        )}
 
         {!canUseEditor && (
           <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
@@ -336,6 +464,7 @@ export default function EspaceDocuments() {
           title={editor.doc.title || editor.doc.file_name}
           mode={editor.mode}
           onClose={() => setEditor(null)}
+          accessToken={guest?.token ?? undefined}
         />
       )}
     </main>
