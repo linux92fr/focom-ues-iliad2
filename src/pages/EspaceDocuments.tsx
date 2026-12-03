@@ -259,7 +259,7 @@ export default function EspaceDocuments() {
                 </div>
 
                 <div className="mt-auto flex flex-wrap gap-2">
-                  {canOpenInOnlyOffice(doc) && canUseEditor && (
+                  {doc.storage_provider === "supabase" && canOpenInOnlyOffice(doc) && canUseEditor && (
                     <>
                       <Button
                         type="button"
