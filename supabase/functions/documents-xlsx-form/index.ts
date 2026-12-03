@@ -606,8 +606,8 @@ async function sondageSubmit(identity: Identity, body: Record<string, unknown>) 
       throw new HttpError(400, "Mode de participation requis (Visio ou Présentiel).");
     }
     if (statut === "Indisponible") {
-      if (!lists.suppleants.includes(suppleant)) {
-        throw new HttpError(400, "Suppléant remplaçant requis.");
+      if (suppleant && !lists.suppleants.includes(suppleant)) {
+        throw new HttpError(400, "Suppléant remplaçant inconnu.");
       }
       if (!lists.modes.includes(modeSuppleant)) {
         throw new HttpError(400, "Mode de participation du suppléant requis.");
@@ -619,11 +619,49 @@ async function sondageSubmit(identity: Identity, body: Record<string, unknown>) 
     const cols = headerColumns(sheet, headerRow, 8);
     const found = readTitulaireRow(sheet, titulaire);
     if (!found) throw new HttpError(404, "Ligne du titulaire « " + (titulaire) + " » introuvable.");
+
+    // Affectation automatique du suppléant (1er arrivé, 1er servi) : si le
+    // titulaire indisponible n'en désigne pas un, on prend le premier suppléant
+    // de la liste non déjà affecté à un autre titulaire sur cette réunion.
+    // Les réponses arrivant plus tôt ont déjà pris les premiers suppléants.
+    let suppleantFinal = suppleant;
+    if (statut === "Indisponible" && !suppleantFinal) {
+      const cSupp = cols.get(norm("Suppléant remplaçant"))!;
+      const used = new Set<string>();
+      for (let r = headerRow + 1; r <= headerRow + 40 && r <= (sheet.rowCount ?? 0); r++) {
+        const name = norm(cellText(sheet.getCell(r, 1).value));
+        if (!name || name === norm(titulaire)) continue;
+        const taken = cellText(sheet.getCell(r, cSupp).value).trim();
+        if (taken) used.add(norm(taken));
+      }
+      suppleantFinal = lists.suppleants.find((s) => !used.has(norm(s))) ?? "";
+      if (!suppleantFinal) {
+        throw new HttpError(
+          409,
+          "Tous les suppléants sont déjà affectés pour cette réunion. Désignez-en un manuellement ou contactez un administrateur.",
+        );
+      }
+    }
+
+    // Mode simulation : renvoie le résultat sans écrire dans le fichier.
+    if (body.dryRun === true) {
+      return {
+        ok: true,
+        dryRun: true,
+        meeting,
+        titulaire,
+        statut,
+        mode: mode || null,
+        suppleant: statut === "Indisponible" ? suppleantFinal || null : null,
+        modeSuppleant: modeSuppleant || null,
+        size: null,
+      };
+    }
     sheet.getCell(found.row, cols.get(norm("Statut du titulaire"))!).value = statut;
     sheet.getCell(found.row, cols.get(norm("Mode de participation du titulaire"))!).value =
       statut === "Disponible" ? mode : null;
     sheet.getCell(found.row, cols.get(norm("Suppléant remplaçant"))!).value =
-      statut === "Indisponible" ? suppleant : null;
+      statut === "Indisponible" ? suppleantFinal : null;
     sheet.getCell(found.row, cols.get(norm("Mode de participation du suppléant"))!).value =
       statut === "Indisponible" ? modeSuppleant : null;
     const size = await saveWorkbook(doc, wb);
@@ -632,7 +670,7 @@ async function sondageSubmit(identity: Identity, body: Record<string, unknown>) 
       titulaire,
       statut,
       mode: mode || null,
-      suppleant: suppleant || null,
+      suppleant: statut === "Indisponible" ? suppleantFinal || null : null,
       modeSuppleant: modeSuppleant || null,
     });
     return {
@@ -641,7 +679,7 @@ async function sondageSubmit(identity: Identity, body: Record<string, unknown>) 
       titulaire,
       statut,
       mode: mode || null,
-      suppleant: suppleant || null,
+      suppleant: statut === "Indisponible" ? suppleantFinal || null : null,
       modeSuppleant: modeSuppleant || null,
       size,
     };

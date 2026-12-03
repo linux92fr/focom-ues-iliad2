@@ -4,6 +4,7 @@ import {
   useXlsxFormIdentity,
   type SondageInfo,
   type SondageRecap,
+  type SondageSubmitResult,
 } from "@/hooks/useXlsxForm";
 import { PageBreadcrumb } from "@/components/PageBreadcrumb";
 import { PortalPageHero } from "@/components/PortalPageHero";
@@ -129,13 +130,13 @@ export default function SondageCse() {
       toast.error("Sélectionnez le mode de participation.");
       return;
     }
-    if (statut === "Indisponible" && (!suppleant || !modeSuppleant)) {
-      toast.error("Sélectionnez le suppléant remplaçant et son mode de participation.");
+    if (statut === "Indisponible" && !modeSuppleant) {
+      toast.error("Sélectionnez le mode de participation du suppléant.");
       return;
     }
     setSubmitting(true);
     try {
-      await callXlsxForm("sondage-submit", guest, {
+      const result = await callXlsxForm<SondageSubmitResult>("sondage-submit", guest, {
         meeting,
         statut,
         mode: statut === "Disponible" ? mode : "",
@@ -146,17 +147,20 @@ export default function SondageCse() {
       toast.success(
         "Participation enregistrée pour la réunion du " +
           (formatMeetingDate(meetingDate) || meeting) +
-          ".",
+          "." +
+          (result.statut === "Indisponible" && result.suppleant
+            ? " Suppléant affecté : " + result.suppleant + "."
+            : ""),
       );
       setInfo((current) => {
         if (!current) return current;
         const responses = { ...current.me.responses };
-        if (activeTitulaire === current.me.titulaire) {
+        if (result.titulaire === current.me.titulaire) {
           responses[meeting] = {
-            statut,
-            mode: statut === "Disponible" ? mode : "",
-            suppleant: statut === "Indisponible" ? suppleant : "",
-            modeSuppleant: statut === "Indisponible" ? modeSuppleant : "",
+            statut: result.statut,
+            mode: result.mode ?? "",
+            suppleant: result.suppleant ?? "",
+            modeSuppleant: result.modeSuppleant ?? "",
           };
         }
         return { ...current, me: { ...current.me, responses } };
@@ -166,13 +170,13 @@ export default function SondageCse() {
         if (!current) return current;
         const rows = current.recap[meeting] ?? [];
         const updated = rows.map((row) =>
-          row.titulaire === activeTitulaire
+          row.titulaire === result.titulaire
             ? {
                 ...row,
-                statut,
-                mode: statut === "Disponible" ? mode : "",
-                suppleant: statut === "Indisponible" ? suppleant : "",
-                modeSuppleant: statut === "Indisponible" ? modeSuppleant : "",
+                statut: result.statut,
+                mode: result.mode ?? "",
+                suppleant: result.suppleant ?? "",
+                modeSuppleant: result.modeSuppleant ?? "",
               }
             : row,
         );
@@ -348,7 +352,10 @@ export default function SondageCse() {
                     <div className="grid gap-4 sm:grid-cols-2">
                       <div className="space-y-1.5">
                         <Label className="text-xs font-semibold text-slate-600">
-                          Suppléant remplaçant <span className="text-red-600">*</span>
+                          Suppléant remplaçant{" "}
+                          <span className="font-normal text-slate-400">
+                            (automatique par défaut)
+                          </span>
                         </Label>
                         <Select
                           value={suppleant || NONE}
@@ -358,7 +365,9 @@ export default function SondageCse() {
                             <SelectValue placeholder="Suppléant" />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value={NONE}>Sélectionner…</SelectItem>
+                            <SelectItem value={NONE}>
+                              Automatique : 1er suppléant disponible
+                            </SelectItem>
                             {info.suppleants.map((value) => (
                               <SelectItem key={value} value={value}>
                                 {value}
@@ -366,6 +375,10 @@ export default function SondageCse() {
                             ))}
                           </SelectContent>
                         </Select>
+                        <p className="text-xs text-slate-400">
+                          Si vous n'en désignez pas, le premier suppléant non déjà affecté à cette
+                          réunion est choisi automatiquement (1er arrivé, 1er servi).
+                        </p>
                       </div>
                       <div className="space-y-1.5">
                         <Label className="text-xs font-semibold text-slate-600">

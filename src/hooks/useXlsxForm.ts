@@ -166,3 +166,15 @@ export type SondageRecap = {
   modes: string[];
   recap: Record<string, SondageRecapRow[]>;
 };
+
+export type SondageSubmitResult = {
+  ok: true;
+  meeting: string;
+  titulaire: string;
+  statut: string;
+  mode: string | null;
+  suppleant: string | null;
+  modeSuppleant: string | null;
+  size: number | null;
+  dryRun?: boolean;
+};
