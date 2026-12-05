@@ -33,6 +33,12 @@ const ONLYOFFICE_API_URL = (
   "/api"
 ).replace(/\/+$/, "");
 
+// Sur téléphone, le service signe une config "mobile" (lecture seule) et
+// DocsAPI fixe l'iframe en plein écran : le rendu doit être adapté.
+const isMobileDevice = () =>
+  typeof navigator !== "undefined" &&
+  /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+
 let scriptPromise: Promise<void> | null = null;
 
 function loadOnlyOfficeApi() {
@@ -67,6 +73,7 @@ export default function OnlyOfficeEditor({
   const editorRef = useRef<{ destroyEditor?: () => void } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const isMobile = isMobileDevice();
 
   useEffect(() => {
     let active = true;
@@ -127,8 +134,61 @@ export default function OnlyOfficeEditor({
       active = false;
       editorRef.current?.destroyEditor?.();
       editorRef.current = null;
+      // DocsAPI modifie le style du body pour le mode mobile : on le restaure.
+      if (typeof document !== "undefined") {
+        document.body.style.overscrollBehaviorY = "";
+      }
     };
   }, [documentId, editorElementId, mode, accessToken]);
+
+  // Rendu mobile : l'iframe DocsAPI est en position:fixed plein écran, la
+  // fenêtre modale classique passe donc derrière lui.
+  if (isMobile) {
+    return (
+      <div
+        className="fixed inset-0 z-[100] bg-slate-950"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Éditeur ONLYOFFICE : ${title}`}
+      >
+        <div id={editorElementId} className="absolute inset-0" />
+        {mode === "edit" && (
+          <div className="pointer-events-none fixed left-3 top-3 z-10 rounded-full bg-slate-950/70 px-3 py-1 text-[10px] font-semibold text-white/90 backdrop-blur">
+            Lecture seule sur mobile
+          </div>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          onClick={onClose}
+          className="fixed right-3 top-3 z-10 gap-2 bg-slate-950/70 text-white backdrop-blur hover:bg-slate-900"
+        >
+          <X className="h-4 w-4" />
+          Fermer
+        </Button>
+        {loading && (
+          <div className="fixed inset-0 z-20 grid place-items-center bg-slate-950">
+            <div className="flex items-center gap-3 text-sm font-semibold text-white/80">
+              <Loader2 className="h-5 w-5 animate-spin text-teal-400" />
+              Préparation de l’éditeur…
+            </div>
+          </div>
+        )}
+        {error && (
+          <div className="fixed inset-0 z-20 grid place-items-center bg-slate-950 p-6">
+            <div className="max-w-sm rounded-2xl border border-red-200 bg-white p-6 text-center shadow-sm">
+              <AlertCircle className="mx-auto h-8 w-8 text-red-600" />
+              <p className="mt-3 font-extrabold text-slate-900">Éditeur indisponible</p>
+              <p className="mt-2 text-sm leading-relaxed text-slate-600">{error}</p>
+              <Button type="button" variant="outline" size="sm" className="mt-4" onClick={onClose}>
+                Fermer
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div

@@ -149,3 +149,32 @@ export type SondageInfo = {
     responses: Record<string, SondageResponse>;
   };
 };
+
+export type SondageRecapRow = {
+  titulaire: string;
+  statut: string;
+  mode: string;
+  suppleant: string;
+  modeSuppleant: string;
+};
+
+export type SondageRecap = {
+  ok: true;
+  meetings: { sheet: string; date: string | null; modality: string }[];
+  titulaires: string[];
+  suppleants: string[];
+  modes: string[];
+  recap: Record<string, SondageRecapRow[]>;
+};
+
+export type SondageSubmitResult = {
+  ok: true;
+  meeting: string;
+  titulaire: string;
+  statut: string;
+  mode: string | null;
+  suppleant: string | null;
+  modeSuppleant: string | null;
+  size: number | null;
+  dryRun?: boolean;
+};

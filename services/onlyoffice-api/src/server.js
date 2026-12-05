@@ -371,7 +371,16 @@ app.post("/api/onlyoffice/config", async (request, response, next) => {
   try {
     const { token, user, permissions } = await requireEditorUser(request);
     const documentId = String(request.body?.documentId || "").trim();
-    const mode = request.body?.mode === "view" ? "view" : "edit";
+    const requestedMode = request.body?.mode === "view" ? "view" : "edit";
+    // Sur mobile, l'édition communautaire de ONLYOFFICE Docs n'autorise que la
+    // consultation. On signe directement une config mobile en lecture seule :
+    // sans type "mobile" + customization.mobile.disableForceDesktop, l'api.js
+    // bascule sur l'interface desktop, lourde et non tactile, et l'éditeur
+    // n'apparaît pas correctement sur téléphone.
+    const isMobileRequest = /Mobi|Android|iPhone|iPad|iPod/i.test(
+      String(request.headers["user-agent"] || ""),
+    );
+    const mode = isMobileRequest ? "view" : requestedMode;
     if (mode === "edit" && !permissions.can_edit) {
       throw new HttpError(403, "Vous disposez uniquement d'un accès en lecture.");
     }
@@ -417,9 +426,14 @@ app.post("/api/onlyoffice/config", async (request, response, next) => {
           forcesave: true,
           help: false,
           hideRightMenu: true,
+          // Indispensable pour conserver le type "mobile" (sinon l'api.js le
+          // reconvertit en desktop) et dimensionner l'iframe plein écran.
+          ...(isMobileRequest ? { mobile: { disableForceDesktop: true } } : {}),
         },
       },
-      type: "desktop",
+      type: isMobileRequest ? "mobile" : "desktop",
+      width: "100%",
+      height: "100%",
     };
     config.token = jwt.sign(config, ONLYOFFICE_JWT_SECRET, {
       algorithm: "HS256",
@@ -432,7 +446,7 @@ app.post("/api/onlyoffice/config", async (request, response, next) => {
   }
 });
 
-app.post("/api/onlyoffice/callback", async (request, response) => {
+app.post("/api/onlyoffice/callback", async (request, response, next) => {
   try {
     const callback = verifyCallbackToken(request.body?.token);
     const status = Number(callback.status);
