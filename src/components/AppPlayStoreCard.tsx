@@ -1,28 +1,13 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { CheckCircle2, ChevronRight, Clock, Smartphone } from "lucide-react";
-
-export const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.fo.uesiliad";
-
-const PLAY_STORE_BADGE_URL = "/badges/google-play-badge-fr.svg";
-
-const APP_FEATURES = [
-  "Actualités et communiqués FO COM en direct",
-  "Vos droits et repères pratiques",
-  "Prise de RDV en permanence et FAQ syndicale",
-  "Messagerie interne pour vos demandes",
-];
-
-// Android : smartphones, tablettes, téléphones pliables et appareils XR Android.
-const detectAndroidDevice = (): boolean => {
-  if (typeof navigator === "undefined") return false;
-  return /Android/i.test(navigator.userAgent || "");
-};
-
-const detectAppleDevice = (): boolean => {
-  if (typeof navigator === "undefined") return false;
-  return /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
-};
+import {
+  APP_FEATURES,
+  PLAY_STORE_BADGE_URL,
+  PLAY_STORE_URL,
+  detectAndroidDevice,
+  detectAppleDevice,
+} from "@/lib/play-store";
 
 export default function AppPlayStoreCard() {
   const [isAndroidDevice, setIsAndroidDevice] = useState(false);
