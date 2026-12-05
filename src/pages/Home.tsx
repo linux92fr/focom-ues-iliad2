@@ -34,6 +34,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import CampaignBanners from "@/components/CampaignBanners";
 import CampaignPopup from "@/components/CampaignPopup";
+import AppPlayStoreCard from "@/components/AppPlayStoreCard";
 
 const HERO_IMAGE = "https://d2xsxph8kpxj0f.cloudfront.net/310519663612648040/CNuRjrgGqWcQ7xt7rtMbHT/hero-banner-VHxfVX6tjRfujGise9ibwf.webp";
 
@@ -258,6 +259,8 @@ export default function Home() {
           </Button>
         </div>
       </section>
+
+      <AppPlayStoreCard />
 
       <CampaignBanners />
 
