@@ -203,7 +203,7 @@ export default function Home() {
 
   return (
     <main className="mx-auto min-h-screen w-full max-w-[1500px] overflow-x-hidden bg-[#f8fafc] p-4 sm:p-6 lg:p-10">
-      {campaignEnabled && <CampaignPopup />}
+      {campaignEnabled && <CampaignPopup silent />}
       {campaignEnabled && <AppLaunchPopup />}
       <section className="relative mb-8 overflow-hidden rounded-[2rem] bg-[#13233A] shadow-xl shadow-slate-900/10 ring-1 ring-slate-900/5 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-700">
         <img src={HERO_IMAGE} alt="" aria-hidden="true" fetchPriority="high" decoding="async" width="1600" height="900" className="absolute inset-0 h-full w-full object-cover opacity-30" />
