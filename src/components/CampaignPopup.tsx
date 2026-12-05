@@ -42,7 +42,14 @@ function rememberSeen(item: CampaignPopupRecord) {
   }
 }
 
-export default function CampaignPopup() {
+export default function CampaignPopup({ silent = false }: { silent?: boolean }) {
+  // « silent » : le composant reste monté (chargement différé du chat Brevo, écoute des
+  // campagnes) mais n'affiche plus de modal. Seule la popup application s'affiche
+  // à l'entrée du site.
+  const silentRef = useRef(silent);
+  useEffect(() => {
+    silentRef.current = silent;
+  }, [silent]);
   const [candidate, setCandidate] = useState<CampaignPopupRecord | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const authenticatedRef = useRef(false);
@@ -88,6 +95,11 @@ export default function CampaignPopup() {
   }, []);
 
   const loadPopup = useCallback(async (authenticated: boolean) => {
+    if (silentRef.current) {
+      closeDialogNode();
+      setCandidate(null);
+      return;
+    }
     const { data, error } = await supabase
       .from("popups")
       .select("id,title,content,button_text,button_url,image_url,start_date,end_date,is_active,show_to_authenticated,show_to_anonymous,display_frequency,position,newsletter_enabled")
