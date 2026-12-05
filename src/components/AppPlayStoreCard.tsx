@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CheckCircle2, ChevronRight, Smartphone } from "lucide-react";
+import { CheckCircle2, ChevronRight, Clock, Smartphone } from "lucide-react";
 
 export const PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.fo.uesiliad";
 
@@ -13,17 +13,24 @@ const APP_FEATURES = [
   "Messagerie interne pour vos demandes",
 ];
 
-const detectAndroidSmartphone = (): boolean => {
+// Android : smartphones, tablettes, téléphones pliables et appareils XR Android.
+const detectAndroidDevice = (): boolean => {
   if (typeof navigator === "undefined") return false;
-  const ua = navigator.userAgent || "";
-  return /Android/i.test(ua) && /Mobile/i.test(ua);
+  return /Android/i.test(navigator.userAgent || "");
+};
+
+const detectAppleDevice = (): boolean => {
+  if (typeof navigator === "undefined") return false;
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent || "");
 };
 
 export default function AppPlayStoreCard() {
-  const [isAndroidSmartphone, setIsAndroidSmartphone] = useState(false);
+  const [isAndroidDevice, setIsAndroidDevice] = useState(false);
+  const [isAppleDevice, setIsAppleDevice] = useState(false);
 
   useEffect(() => {
-    setIsAndroidSmartphone(detectAndroidSmartphone());
+    setIsAndroidDevice(detectAndroidDevice());
+    setIsAppleDevice(detectAppleDevice());
   }, []);
 
   return (
@@ -41,7 +48,7 @@ export default function AppPlayStoreCard() {
             </h2>
             <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
               Toutes les informations du syndicat, au creux de la main : l’application FOCOM UES ILIAD est
-              gratuite et téléchargeable sur Google Play.
+              gratuite sur Google Play, pour tous les appareils Android (smartphones, tablettes, pliables et XR).
             </p>
             <ul className="mt-3 flex flex-wrap gap-1.5">
               {APP_FEATURES.map((feature) => (
@@ -53,7 +60,7 @@ export default function AppPlayStoreCard() {
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-center justify-center gap-2 lg:pl-4">
-          {isAndroidSmartphone ? (
+          {isAndroidDevice ? (
             <a
               href={PLAY_STORE_URL}
               target="_blank"
@@ -70,6 +77,15 @@ export default function AppPlayStoreCard() {
                 decoding="async"
               />
             </a>
+          ) : isAppleDevice ? (
+            <>
+              <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-600">
+                <Clock className="h-4 w-4 shrink-0 text-teal-600" /> Version iOS en préparation
+              </div>
+              <p className="max-w-[220px] text-center text-[11px] leading-tight text-slate-400">
+                Arrive bientôt sur iPhone et iPad. En attendant, toute l’actualité FO COM reste sur le site.
+              </p>
+            </>
           ) : (
             <>
               <Button asChild className="rounded-xl bg-[#dc2626] px-5 font-bold text-white hover:bg-red-700">
@@ -77,8 +93,9 @@ export default function AppPlayStoreCard() {
                   Voir sur Google Play <ChevronRight className="ml-1 h-4 w-4" />
                 </a>
               </Button>
-              <p className="text-center text-[11px] leading-tight text-slate-400">
-                Application gratuite, disponible sur smartphone Android.
+              <p className="max-w-[220px] text-center text-[11px] leading-tight text-slate-400">
+                Application gratuite pour tous les appareils Android (smartphones, tablettes, pliables, XR).
+                Version iOS bientôt disponible.
               </p>
             </>
           )}
