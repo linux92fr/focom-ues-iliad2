@@ -32,6 +32,7 @@ import {
   Users,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { PLAY_STORE_URL, PLAY_STORE_BADGE_URL } from "@/lib/play-store";
 import CampaignBanners from "@/components/CampaignBanners";
 import CampaignPopup from "@/components/CampaignPopup";
 import AppPlayStoreCard from "@/components/AppPlayStoreCard";
@@ -421,12 +422,36 @@ export default function Home() {
       </section>
 
       <footer className="mt-10 border-t border-slate-200 py-8">
-        <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
-          <p className="text-center text-xs text-slate-500 sm:text-left">© 2026 FO COM UES ILIAD – Tous droits réservés</p>
-          <div className="flex flex-wrap justify-center gap-4 text-xs text-slate-500">
-            <Link to="/mentions-legales" className="hover:text-red-600">Mentions légales</Link>
-            <Link to="/rgpd" className="hover:text-red-600">RGPD</Link>
-            <Link to="/contact" className="hover:text-red-600">Contact</Link>
+        <div className="flex flex-col items-center gap-6">
+                    <div className="flex flex-col items-center gap-2">
+            <p className="text-sm text-slate-600">
+              L'application Android de votre syndicat est disponible&nbsp;!
+            </p>
+            <a
+              href={PLAY_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Télécharger l'application FO COM UES ILIAD sur Google Play"
+              className="inline-block transition-transform duration-200 hover:-translate-y-0.5"
+            >
+              <img
+                loading="lazy"
+                decoding="async"
+                src={PLAY_STORE_BADGE_URL}
+                alt="Disponible sur Google Play"
+                width="150"
+                height="44"
+                className="h-auto w-[150px]"
+              />
+            </a>
+          </div>
+          <div className="flex w-full flex-col items-center justify-between gap-4 sm:flex-row">
+            <p className="text-center text-xs text-slate-500 sm:text-left">© 2026 FO COM UES ILIAD – Tous droits réservés</p>
+            <div className="flex flex-wrap justify-center gap-4 text-xs text-slate-500">
+              <Link to="/mentions-legales" className="hover:text-red-600">Mentions légales</Link>
+              <Link to="/rgpd" className="hover:text-red-600">RGPD</Link>
+              <Link to="/contact" className="hover:text-red-600">Contact</Link>
+            </div>
           </div>
         </div>
       </footer>
