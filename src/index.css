@@ -427,6 +427,16 @@ a:focus-visible .mobilisation-marquee-track {
     display 220ms allow-discrete;
 }
 
+/* Un <dialog> fermé ne doit plus occuper l'écran : la classe utilitaire `flex`
+   de Tailwind écrase le display:none par défaut du navigateur pour un dialog
+   fermé (dialog:not([open])) et laisse sinon un calque invisible plein écran
+   qui intercepte tous les clics et le scroll (page figée). L'option
+   allow-discrete de la transition `display` ci-dessus laisse l'animation de
+   sortie se jouer avant le masquage définitif. */
+dialog.native-modal:not([open]) {
+  display: none;
+}
+
 .native-modal[open] {
   opacity: 1;
   transform: translateY(0) scale(1);
