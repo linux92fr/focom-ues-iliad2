@@ -29,6 +29,10 @@ function rememberSeen() {
 }
 
 export default function AppLaunchPopup() {
+  // Le <dialog> ne doit exister dans le DOM que s'il a quelque chose à afficher :
+  // un dialog fermé reste un calque plein écran (cf. règle dialog.native-modal
+  // dans index.css) qui peut rendre toute la page non cliquable s'il traîne.
+  const [shouldRender, setShouldRender] = useState(false);
   const [isOpen, setIsOpen] = useState(false);
   const [isAndroidDevice, setIsAndroidDevice] = useState(false);
   const [isAppleDevice, setIsAppleDevice] = useState(false);
@@ -54,9 +58,11 @@ export default function AppLaunchPopup() {
     setIsAndroidDevice(detectAndroidDevice());
     setIsAppleDevice(detectAppleDevice());
     if (wasAlreadySeen()) return;
-    // Laisse le temps au popup de campagne éventuel de s'afficher en premier ;
-    // le popup application passe alors au premier plan une fois ouvert.
-    const timer = window.setTimeout(() => setIsOpen(true), 1200);
+    // Laisse le temps au contenu de la page de se charger avant l'ouverture.
+    const timer = window.setTimeout(() => {
+      setShouldRender(true);
+      setIsOpen(true);
+    }, 1200);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -71,6 +77,8 @@ export default function AppLaunchPopup() {
     if (isOpen && !dialog.open) dialog.showModal();
     if (!isOpen && dialog.open) dialog.close();
   }, [isOpen]);
+
+  if (!shouldRender) return null;
 
   return (
     <dialog
