@@ -1,6 +1,7 @@
 import { Phone, Mail, MapPin } from "lucide-react";
 import { FacebookIcon, TwitterIcon, LinkedinIcon, YoutubeIcon } from "@/components/icons";
 import logoFocom from "@/assets/logo-focom.png";
+import { PLAY_STORE_URL, PLAY_STORE_BADGE_URL } from "@/lib/play-store";
 
 const Footer = () => {
   const footerLinks = {
@@ -60,6 +61,28 @@ const Footer = () => {
                   <social.icon className="h-4 w-4" />
                 </a>
               ))}
+            </div>
+            <div className="mt-5">
+              <p className="text-sm text-accent-foreground/70 mb-2">
+                L'application Android de votre syndicat est disponible&nbsp;!
+              </p>
+              <a
+                href={PLAY_STORE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Télécharger l’application FO COM UES ILIAD sur Google Play"
+                className="inline-block transition-transform duration-200 hover:-translate-y-0.5"
+              >
+                <img
+                  loading="lazy"
+                  decoding="async"
+                  src={PLAY_STORE_BADGE_URL}
+                  alt="Disponible sur Google Play"
+                  width="150"
+                  height="44"
+                  className="h-auto w-[150px] rounded-lg"
+                />
+              </a>
             </div>
           </div>
 
