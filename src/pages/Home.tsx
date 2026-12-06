@@ -424,7 +424,7 @@ export default function Home() {
       <footer className="mt-10 border-t border-slate-200 py-8">
         <div className="flex flex-col items-center gap-6">
                     <div className="flex flex-col items-center gap-2">
-            <p className="text-sm text-slate-600">
+            <p className="text-center text-sm text-slate-600">
               L'application Android de votre syndicat est disponible&nbsp;!
             </p>
             <a
