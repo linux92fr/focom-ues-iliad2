@@ -53,7 +53,7 @@ export default function PageShell({ children, subtitle, backTo = "/" }: PageShel
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col items-center gap-4">
                         <div className="flex flex-col items-center gap-2">
-              <p className="text-sm text-slate-600">
+              <p className="text-center text-sm text-slate-600">
                 L'application Android de votre syndicat est disponible&nbsp;!
               </p>
               <a
