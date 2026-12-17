@@ -4,7 +4,7 @@ Dernière vérification GitHub : 17 décembre 2026.
 
 ## 1. État de cette opération
 
-<badge>Documentation en cours</badge>
+**État :** documentation initiale en cours de validation.
 
 - Branche de travail créée : `docs/continuite-projet`.
 - Aucun changement applicatif prévu.
