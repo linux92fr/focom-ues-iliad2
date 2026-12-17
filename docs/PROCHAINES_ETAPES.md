@@ -4,9 +4,10 @@ Dernière vérification GitHub : 17 décembre 2026.
 
 ## 1. État de cette opération
 
-**État :** documentation initiale en cours de validation.
+**État :** documentation initiale créée et proposée en PR #329 (ouverte, non fusionnée).
 
 - Branche de travail créée : `docs/continuite-projet`.
+- PR de revue : https://github.com/linux92fr/focom-ues-iliad2/pull/329.
 - Aucun changement applicatif prévu.
 - Aucune migration Supabase exécutée.
 - Aucun déploiement effectué.
