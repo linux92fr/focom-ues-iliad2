@@ -10,7 +10,8 @@ Ce journal démarre avec la mise en place du système de continuité. Il ne remp
 - Repérage des répertoires applicatifs, migrations et fonctions Edge.
 - Repérage des PR ouvertes #326, #327 et #328 relatives aux dépendances ; elles doivent être examinées séparément avant fusion.
 - Création de la branche documentaire `docs/continuite-projet` depuis `main`.
-- Création initiale des documents de continuité. Aucun code applicatif, schéma SQL, secret ou paramètre de service externe ne doit être modifié dans cette opération.
+- Création initiale des documents de continuité. Aucun code applicatif, schéma SQL, secret ou paramètre de service externe n'a été modifié.
+- Ouverture de la PR #329 vers `main` : https://github.com/linux92fr/focom-ues-iliad2/pull/329. PR ouverte, non fusionnée.
 
 ## Règle pour les prochaines entrées
 
