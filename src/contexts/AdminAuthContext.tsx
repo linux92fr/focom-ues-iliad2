@@ -5,6 +5,7 @@ import type { User } from "@supabase/supabase-js";
 interface AdminUser {
   username: string;
   role: "admin" | "editor";
+  supabaseRole: string;
   supabaseUser: User;
 }
 
@@ -61,6 +62,7 @@ function buildAdminUser(supabaseUser: User, role: string): AdminUser {
   return {
     username: supabaseUser.email?.split("@")[0] ?? "admin",
     role: role === "admin" ? "admin" : "editor",
+    supabaseRole: role,
     supabaseUser,
   };
 }
