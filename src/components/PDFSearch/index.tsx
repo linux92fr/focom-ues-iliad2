@@ -11,13 +11,25 @@ const EMBLEM_URL = "/embleme-epure_logo2.png";
 function BrandLogo({ className }: { className?: string }) {
   const [failed, setFailed] = useState(false);
   return (
-    <img
-      src={failed ? logoFocom : EMBLEM_URL}
-      alt="FO COM UES ILIAD"
-      className={className}
-      style={{ mixBlendMode: "darken" }}
-      onError={() => setFailed(true)}
-    />
+    <>
+      <svg aria-hidden="true" className="absolute h-0 w-0">
+        <defs>
+          <filter id="remove-logo-white-background" colorInterpolationFilters="sRGB">
+            <feColorMatrix
+              type="matrix"
+              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -1 -1 -1 0 2.85"
+            />
+          </filter>
+        </defs>
+      </svg>
+      <img
+        src={failed ? logoFocom : EMBLEM_URL}
+        alt="FO COM UES ILIAD"
+        className={className}
+        style={{ filter: "url(#remove-logo-white-background)" }}
+        onError={() => setFailed(true)}
+      />
+    </>
   );
 }
 
