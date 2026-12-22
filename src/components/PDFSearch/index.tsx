@@ -15,6 +15,7 @@ function BrandLogo({ className }: { className?: string }) {
       src={failed ? logoFocom : EMBLEM_URL}
       alt="FO COM UES ILIAD"
       className={className}
+      style={{ mixBlendMode: "darken" }}
       onError={() => setFailed(true)}
     />
   );
