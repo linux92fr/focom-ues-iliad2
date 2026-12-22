@@ -6,30 +6,17 @@ import logoFocom from "@/assets/logo-focom.png";
 
 const EDGE_FUNCTION_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/embed-pv`;
 
-const EMBLEM_URL = "/embleme-epure_logo2.png";
+const EMBLEM_URL = "/fo-com-logo-transparent.png";
 
 function BrandLogo({ className }: { className?: string }) {
   const [failed, setFailed] = useState(false);
   return (
-    <>
-      <svg aria-hidden="true" className="absolute h-0 w-0">
-        <defs>
-          <filter id="remove-logo-white-background" colorInterpolationFilters="sRGB">
-            <feColorMatrix
-              type="matrix"
-              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  -1 -1 -1 0 2.85"
-            />
-          </filter>
-        </defs>
-      </svg>
-      <img
-        src={failed ? logoFocom : EMBLEM_URL}
-        alt="FO COM UES ILIAD"
-        className={className}
-        style={{ filter: "url(#remove-logo-white-background)" }}
-        onError={() => setFailed(true)}
-      />
-    </>
+    <img
+      src={failed ? logoFocom : EMBLEM_URL}
+      alt="FO COM UES ILIAD"
+      className={className}
+      onError={() => setFailed(true)}
+    />
   );
 }
 
