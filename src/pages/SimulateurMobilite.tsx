@@ -94,7 +94,14 @@ function calculate(input: {
 }
 
 const formatDate = (date: Date) => date.toLocaleDateString("fr-FR");
+const formatDateInput = (date: Date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
 const parseDate = (value: string) => value ? new Date(value + "T12:00:00") : null;
+const parseSalary = (value: string) => {
+  const normalized = value.toLowerCase().replace(/[\\s€]/g, "").replace(",", ".");
+  if (!/^[\\d.]+k?$/.test(normalized)) return Number.NaN;
+  const amount = Number.parseFloat(normalized);
+  return normalized.endsWith("k") ? amount * 1000 : amount;
+};
 
 export default function SimulateurMobilite() {
   const today = new Date();
@@ -102,7 +109,7 @@ export default function SimulateurMobilite() {
   const [project, setProject] = useState<Projet>("emploi");
   const [salary, setSalary] = useState("30 000");
   const [hireDate, setHireDate] = useState("2017-06-12");
-  const [leaveDate, setLeaveDate] = useState(defaultLeave.toISOString().slice(0, 10));
+  const [leaveDate, setLeaveDate] = useState(formatDateInput(defaultLeave));
   const [senior, setSenior] = useState(false);
   const [micro, setMicro] = useState(false);
   const [cdiMonths, setCdiMonths] = useState(0);
