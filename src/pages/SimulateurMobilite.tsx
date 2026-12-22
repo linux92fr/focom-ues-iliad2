@@ -158,7 +158,7 @@ export default function SimulateurMobilite() {
 
   const fieldClass = "mt-2 w-full rounded-lg border border-border bg-background px-3 py-3 text-foreground";
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-24" aria-label="Simulateur GEPP 2027">
+    <main className="mx-auto w-full max-w-6xl min-w-0 px-4 pb-16 pt-32 sm:pt-36" aria-label="Simulateur GEPP 2027">
       <header className="mb-6 rounded-2xl bg-muted/50 p-6 md:p-8">
         <p className="mb-2 text-sm font-semibold uppercase tracking-wide text-primary">FO Com · Accord GEPP 2027</p>
         <h1 className="text-3xl font-bold text-foreground md:text-4xl">Simulateur GEPP 2027</h1>
@@ -192,9 +192,9 @@ export default function SimulateurMobilite() {
               <input id="salary" inputMode="decimal" value={salary} onChange={event => setSalary(event.target.value)} className={fieldClass} />
               <span className="mt-1 block text-xs text-muted-foreground">En euros par an</span>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div><label htmlFor="hire" className="font-semibold text-foreground">Date d'embauche</label><p className="text-sm text-muted-foreground">Ancienneté reprise comprise.</p><input id="hire" type="date" value={hireDate} onChange={event => setHireDate(event.target.value)} className={fieldClass} /></div>
-              <div><label htmlFor="leave" className="font-semibold text-foreground">{isLeaving ? "Début du congé" : "Date de départ"}</label><p className="text-sm text-muted-foreground">{isLeaving ? "Comptez environ 3 mois après la candidature." : "Au plus tôt le jour du taux plein."}</p><input id="leave" type="date" value={leaveDate} onChange={event => setLeaveDate(event.target.value)} className={fieldClass} /></div>
+            <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+              <div className="flex min-w-0 flex-col"><label htmlFor="hire" className="font-semibold leading-6 text-foreground">Date d'embauche</label><p className="min-h-10 text-sm leading-5 text-muted-foreground">Ancienneté reprise comprise.</p><input id="hire" type="date" value={hireDate} onChange={event => setHireDate(event.target.value)} className={fieldClass + " mt-auto min-w-0"} /></div>
+              <div className="flex min-w-0 flex-col"><label htmlFor="leave" className="font-semibold leading-6 text-foreground">{isLeaving ? "Début du congé" : "Date de départ"}</label><p className="min-h-10 text-sm leading-5 text-muted-foreground">{isLeaving ? "Comptez environ 3 mois après la candidature." : "Au plus tôt le jour du taux plein."}</p><input id="leave" type="date" value={leaveDate} onChange={event => setLeaveDate(event.target.value)} className={fieldClass + " mt-auto min-w-0"} /></div>
             </div>
           </>}
 
