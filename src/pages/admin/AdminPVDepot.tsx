@@ -835,7 +835,7 @@ function AdminPVDepotContent() {
             onChange={handleFileInput}
           />
         </label>
-        <p className="text-xs text-slate-400 mt-3">PDF uniquement · 50 Mo max par fichier</p>
+        <p className="text-xs text-slate-400 mt-3">PDF uniquement · 25 Mo max par fichier</p>
       </div>
 
       {/* Statuts en cours */}
