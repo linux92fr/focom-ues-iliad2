@@ -578,6 +578,7 @@ function AdminPVDepotContent() {
     setStatus(filePath, { path: filePath, status: "indexing", message: "Téléchargement..." });
     const token = crypto.randomUUID();
     let lockAcquired = false;
+    let indexOutcomeUnknown = false;
     try {
       const { data, error } = await supabase.storage.from("pv-documents").download(filePath);
       if (error || !data) throw new Error("Impossible de télécharger le fichier");
@@ -589,20 +590,32 @@ function AdminPVDepotContent() {
       await callStorageMutation({ action: "lock-acquire", filename: filePath, token }, authHeader);
       lockAcquired = true;
       setStatus(filePath, { path: filePath, status: "indexing", message: "Indexation atomique..." });
+      // Une coupure réseau ou un HTTP 5xx peut masquer une transaction validée.
+      // Dans ce cas, conserver le verrou jusqu'à expiration de son bail.
+      indexOutcomeUnknown = true;
       const resp = await fetch(EDGE_FUNCTION_URL, {
         method: "POST",
         headers: { ...authHeader, "Content-Type": "application/json" },
         body: JSON.stringify({ text, filename: filePath, original_filename: filePath.split("/").pop(), lockToken: token }),
       });
       const result = await resp.json().catch(() => ({}));
-      if (!resp.ok) throw new Error(result.error ?? "Erreur serveur");
-      if (!Number.isInteger(result.chunks_indexed) || result.chunks_indexed <= 0) throw new Error("Aucune section indexée ou réponse serveur invalide");
+      if (!resp.ok) {
+        if (resp.status < 500) indexOutcomeUnknown = false;
+        throw new Error(result.error ?? "Erreur serveur");
+      }
+      if (!Number.isInteger(result.chunks_indexed) || result.chunks_indexed <= 0) {
+        throw new Error("Aucune section indexée ou réponse serveur invalide");
+      }
+      indexOutcomeUnknown = false;
       setStatus(filePath, { path: filePath, status: "done", message: `${result.chunks_indexed} sections indexées${usedOcr ? " (via OCR)" : ""}` });
       await loadFiles();
     } catch (err) {
       setStatus(filePath, { path: filePath, status: "error", message: err instanceof Error ? err.message : "Erreur" });
+      if (indexOutcomeUnknown) {
+        toast.warning("Résultat d’indexation incertain : le verrou est conservé jusqu’à son expiration automatique.");
+      }
     } finally {
-      if (lockAcquired) {
+      if (lockAcquired && !indexOutcomeUnknown) {
         try { await callStorageMutation({ action: "lock-release", filename: filePath, token }); }
         catch { toast.error("Le verrou expirera automatiquement."); }
       }
