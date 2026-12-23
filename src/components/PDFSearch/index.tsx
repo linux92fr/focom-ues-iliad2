@@ -315,23 +315,24 @@ export function PVSearchPage() {
   };
 
   const downloadFile = async (filename: string) => {
-    if (isAuthenticated) {
-      const { data, error } = await supabase.storage
-        .from("pv-documents")
-        .createSignedUrl(filename, 60);
-      if (error || !data) return;
-      window.open(data.signedUrl, "_blank");
-      return;
-    }
     try {
+      const authHeader = await getAuthHeader();
+      const headers: Record<string, string> = { "Content-Type": "application/json", ...authHeader };
+      if (accessCode) headers["x-access-code"] = accessCode;
       const resp = await fetch(`${EDGE_FUNCTION_URL}/download`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-access-code": accessCode },
+        headers,
         body: JSON.stringify({ filename }),
       });
       const data = await resp.json();
       if (!resp.ok || !data?.url) throw new Error(data?.error ?? "Téléchargement indisponible");
-      window.open(data.url, "_blank");
+      const link = document.createElement("a");
+      link.href = data.url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
     } catch {
       // lien signé indisponible : réessayer plus tard
     }
