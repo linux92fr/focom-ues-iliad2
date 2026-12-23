@@ -651,13 +651,23 @@ function AdminPVDepotContent() {
         return;
       }
 
-      // 4. Supprime par batch, en parallèle
-      const results = await Promise.allSettled(
-        orphans.map((orphan) => supabase.from("pv_documents").delete().eq("filename", orphan))
-      );
-      const deleted = results.filter((r) => r.status === "fulfilled").length;
-
-      toast.success(`${deleted} entrée(s) orpheline(s) supprimée(s) de l'index.`);
+      // 4. Suppression de chaque index via l'Edge Function sous verrou.
+      let deleted = 0;
+      const failures: string[] = [];
+      for (const orphan of orphans) {
+        const token = crypto.randomUUID();
+        try {
+          await callStorageMutation({ action: "lock-acquire", filename: orphan, token });
+          await callStorageMutation({ action: "delete-index", filename: orphan, token });
+          deleted++;
+        } catch (error) {
+          failures.push(`${orphan}: ${error instanceof Error ? error.message : "erreur inconnue"}`);
+        } finally {
+          try { await callStorageMutation({ action: "lock-release", filename: orphan, token }); } catch { /* expiration automatique */ }
+        }
+      }
+      if (failures.length) toast.error(`${deleted} index supprimé(s), ${failures.length} échec(s). ${failures.slice(0, 3).join(" | ")}`);
+      else toast.success(`${deleted} entrée(s) orpheline(s) supprimée(s) de l'index.`);
       await loadFiles();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Erreur lors du nettoyage");
@@ -671,36 +681,7 @@ function AdminPVDepotContent() {
       toast.info("Aucun doublon racine détecté — rien à purger.");
       return;
     }
-    if (
-      !confirm(
-        `Supprimer les ${rootDuplicates.length} doublon(s) de la racine ?\n\n` +
-          rootDuplicates.map((d) => `• ${d.path} (doublon de ${d.twin})`).join("\n") +
-          `\n\nUne copie identique existe déjà dans les dossiers typés (Accord/, CSE/...). Fichiers et index seront supprimés.`
-      )
-    )
-      return;
-    setPurgingDuplicates(true);
-    try {
-      const paths = rootDuplicates.map((d) => d.path);
-      const { error: removeError } = await supabase.storage.from("pv-documents").remove(paths);
-      if (removeError) throw removeError;
-      // Suppression des entrées d'index en parallèle (au lieu d'une boucle await séquentielle).
-      const results = await Promise.allSettled(
-        paths.map((path) => supabase.from("pv_documents").delete().eq("filename", path))
-      );
-      const failed = results.filter((r) => r.status === "rejected").length;
-      const count = rootDuplicates.length;
-      if (failed > 0) {
-        toast.error(`${count - failed} doublon(s) supprimé(s), ${failed} suppression(s) d'index en échec — rechargez puis réessayez.`);
-      } else {
-        toast.success(`${count} doublon(s) racine supprimé(s) — fichiers et index nettoyés.`);
-      }
-      await loadFiles();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Erreur pendant la purge des doublons");
-    } finally {
-      setPurgingDuplicates(false);
-    }
+    toast.warning("Purge suspendue : une similarité de nom ne prouve pas que deux PDF ont le même contenu. Vérification SHA-256 requise.");
   };
 
   // Mise à jour du code d'accès partagé à la recherche (sans compte).
