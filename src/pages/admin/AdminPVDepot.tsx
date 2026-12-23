@@ -53,6 +53,38 @@ async function getAuthHeader(): Promise<Record<string, string>> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+async function callStorageMutation(payload: Record<string, unknown>, authHeader?: Record<string, string>) {
+  const headers = authHeader ?? await getAuthHeader();
+  const response = await fetch(EDGE_FUNCTION_URL, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error ?? `Erreur serveur (HTTP ${response.status})`);
+  return result;
+}
+
+async function uploadPdfToStaging(file: File, filename: string, stagingPath: string) {
+  const authHeader = await getAuthHeader();
+  const form = new FormData();
+  form.append("file", file, file.name);
+  form.append("filename", filename);
+  form.append("stagingPath", stagingPath);
+  const response = await fetch(EDGE_FUNCTION_URL, { method: "POST", headers: authHeader, body: form });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error ?? `Upload serveur refusé (HTTP ${response.status})`);
+  return result;
+}
+
+async function movePdfOnServer(filename: string, sourcePath: string, destinationPath: string, token: string, authHeader?: Record<string, string>) {
+  return callStorageMutation({ action: "storage-move", filename, sourcePath, destinationPath, token }, authHeader);
+}
+
+async function removePdfOnServer(filename: string, path: string, token: string, authHeader?: Record<string, string>) {
+  return callStorageMutation({ action: "storage-remove", filename, path, token }, authHeader);
+}
+
 function sanitizeStorageKey(name: string): string {
   return name
     .normalize("NFD")
@@ -416,47 +448,113 @@ function AdminPVDepotContent() {
       ? `${selectedType}/${selectedYear}/${sanitizeStorageKey(file.name)}`
       : `${selectedType}/${sanitizeStorageKey(file.name)}`;
     const displayName = file.name;
-    setStatus(storagePath, { path: storagePath, status: "uploading", message: "Envoi vers le stockage..." });
+    const slash = storagePath.lastIndexOf("/");
+    const parentPath = slash >= 0 ? storagePath.slice(0, slash) : "";
+    const targetName = slash >= 0 ? storagePath.slice(slash + 1) : storagePath;
+    const operationId = crypto.randomUUID();
+    const stagingPath = `${parentPath ? parentPath + "/" : ""}.${targetName}.upload-${operationId}`;
+    const backupPath = `${parentPath ? parentPath + "/" : ""}.${targetName}.backup-${operationId}`;
+    const lockToken = crypto.randomUUID();
+    let lockAcquired = false;
+    let stagingUploaded = false;
+    let oldFileBackedUp = false;
+    let indexOutcomeUnknown = false;
+    let oldFileExists = false;
+    let targetStateKnown = false;
 
+    setStatus(storagePath, { path: storagePath, status: "uploading", message: "Préparation du remplacement sécurisé..." });
     try {
-      const { error: uploadError } = await supabase.storage
-        .from("pv-documents")
-        .upload(storagePath, file, { upsert: true });
-      if (uploadError) throw uploadError;
+      const authHeader = await getAuthHeader();
+      await uploadPdfToStaging(file, storagePath, stagingPath);
+      stagingUploaded = true;
 
       setStatus(storagePath, { path: storagePath, status: "indexing", message: "Extraction du texte..." });
-      const arrayBuffer = await file.arrayBuffer();
-      const { text, usedOcr } = await extractText(arrayBuffer, (msg) =>
+      const { text, usedOcr } = await extractText(await file.arrayBuffer(), (msg) =>
         setStatus(storagePath, { path: storagePath, status: "indexing", message: msg })
       );
 
-      console.log(`[SEND] path=${storagePath} text.length=${text?.length} usedOcr=${usedOcr}`);
-      setStatus(storagePath, { path: storagePath, status: "indexing", message: "Indexation en cours..." });
-      const authHeader = await getAuthHeader();
-      const resp = await fetch(EDGE_FUNCTION_URL, {
+      const lockResult = await callStorageMutation({ action: "lock-acquire", filename: storagePath, token: lockToken }, authHeader);
+      void lockResult;
+      lockAcquired = true;
+      const { data: siblings, error: listError } = await supabase.storage.from("pv-documents").list(parentPath, { search: targetName, limit: 100 });
+      if (listError) throw listError;
+      oldFileExists = (siblings ?? []).some((item) => item.name === targetName && !!item.metadata);
+      targetStateKnown = true;
+      if (oldFileExists) {
+        await movePdfOnServer(storagePath, storagePath, backupPath, lockToken, authHeader);
+        oldFileBackedUp = true;
+      }
+      await movePdfOnServer(storagePath, stagingPath, storagePath, lockToken, authHeader);
+
+      setStatus(storagePath, { path: storagePath, status: "indexing", message: "Indexation atomique..." });
+      indexOutcomeUnknown = true;
+      const response = await fetch(EDGE_FUNCTION_URL, {
         method: "POST",
         headers: { ...authHeader, "Content-Type": "application/json" },
-        body: JSON.stringify({ text, filename: storagePath, original_filename: displayName }),
+        body: JSON.stringify({ text, filename: storagePath, original_filename: displayName, lockToken }),
       });
-
-      const result = await resp.json();
-      console.log(`[RESP] status=${resp.status}`, result);
-      if (!resp.ok) throw new Error(result.error ?? "Erreur serveur");
-      if (!result.chunks_indexed) throw new Error("Aucune section indexée — texte trop court ou non reconnu");
-
-      setStatus(storagePath, {
-        path: storagePath,
-        status: "done",
-        message: `${result.chunks_indexed} sections indexées${usedOcr ? " (via OCR)" : ""}`,
-      });
-
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        if (response.status >= 400 && response.status < 500) indexOutcomeUnknown = false;
+        throw new Error(result.error ?? "Erreur serveur");
+      }
+      if (!Number.isInteger(result.chunks_indexed) || result.chunks_indexed <= 0) {
+        throw new Error("Réponse d'indexation invalide : état à vérifier avant toute nouvelle tentative.");
+      }
+      indexOutcomeUnknown = false;
+      if (oldFileBackedUp) {
+        try { await removePdfOnServer(storagePath, backupPath, lockToken, authHeader); }
+        catch { toast.error("Indexation réussie, mais la sauvegarde de l'ancien PDF reste à nettoyer."); }
+      }
+      setStatus(storagePath, { path: storagePath, status: "done", message: `${result.chunks_indexed} sections indexées${usedOcr ? " (via OCR)" : ""}` });
       await loadFiles();
     } catch (err) {
-      setStatus(storagePath, {
-        path: storagePath,
-        status: "error",
-        message: err instanceof Error ? err.message : "Erreur inconnue",
-      });
+      const base = err instanceof Error ? err.message : "Erreur inconnue";
+      const rollbackErrors: string[] = [];
+      if (!lockAcquired && stagingUploaded) {
+        try {
+          await callStorageMutation({ action: "lock-acquire", filename: storagePath, token: lockToken });
+          lockAcquired = true;
+          await removePdfOnServer(storagePath, stagingPath, lockToken);
+        } catch (cleanupErr) {
+          rollbackErrors.push(`fichier temporaire conservé : ${cleanupErr instanceof Error ? cleanupErr.message : "erreur inconnue"}`);
+        }
+      }
+      if (lockAcquired && !indexOutcomeUnknown) {
+        const { data: objects, error: reconcileError } = await supabase.storage.from("pv-documents").list(parentPath, { search: targetName, limit: 100 });
+        if (reconcileError) rollbackErrors.push("état Storage impossible à vérifier; fichiers conservés");
+        else {
+          const names = new Set((objects ?? []).filter((item) => !!item.metadata).map((item) => item.name));
+          const targetExists = names.has(targetName);
+          const backupExists = names.has(`.${targetName}.backup-${operationId}`);
+          const stagingExists = names.has(`.${targetName}.upload-${operationId}`);
+          try {
+            if (backupExists && targetExists) {
+              await removePdfOnServer(storagePath, storagePath, lockToken);
+              await movePdfOnServer(storagePath, backupPath, storagePath, lockToken);
+            } else if (backupExists && !targetExists) {
+              await movePdfOnServer(storagePath, backupPath, storagePath, lockToken);
+            } else if (!backupExists && targetExists && targetStateKnown && !oldFileExists) {
+              await removePdfOnServer(storagePath, storagePath, lockToken);
+            }
+            if (stagingExists) await removePdfOnServer(storagePath, stagingPath, lockToken);
+          } catch (rollbackErr) {
+            rollbackErrors.push(rollbackErr instanceof Error ? rollbackErr.message : "restauration incomplète");
+          }
+        }
+      }
+      setStatus(storagePath, { path: storagePath, status: "error", message: rollbackErrors.length ? `${base}. Restauration à vérifier : ${rollbackErrors.join("; ")}` : base + (indexOutcomeUnknown ? " Réponse d'indexation incertaine : fichiers conservés pour vérification." : "") });
+      await loadFiles();
+    } finally {
+      if (lockAcquired && !indexOutcomeUnknown) {
+        try {
+          const response = await fetch(EDGE_FUNCTION_URL, {
+            method: "POST", headers: { ...(await getAuthHeader()), "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "lock-release", filename: storagePath, token: lockToken }),
+          });
+          if (!response.ok) toast.error("Le verrou expirera automatiquement s'il ne peut être libéré.");
+        } catch { toast.error("Libération du verrou incertaine ; expiration automatique prévue."); }
+      }
     }
   };
 
@@ -635,14 +733,23 @@ function AdminPVDepotContent() {
 
   const deleteFile = async (filePath: string) => {
     if (!confirm(`Supprimer ce fichier et ses données d'indexation ?`)) return;
-    await supabase.storage.from("pv-documents").remove([filePath]);
-    await supabase.from("pv_documents").delete().eq("filename", filePath);
-    setFileStatuses((prev) => {
-      const next = { ...prev };
-      delete next[filePath];
-      return next;
-    });
-    await loadFiles();
+    const token = crypto.randomUUID();
+    try {
+      await callStorageMutation({ action: "lock-acquire", filename: filePath, token });
+      await callStorageMutation({ action: "delete-index", filename: filePath, token });
+      await removePdfOnServer(filePath, filePath, token);
+      setFileStatuses((prev) => {
+        const next = { ...prev };
+        delete next[filePath];
+        return next;
+      });
+      await loadFiles();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Suppression impossible");
+    } finally {
+      try { await callStorageMutation({ action: "lock-release", filename: filePath, token }); }
+      catch { toast.error("Le verrou expirera automatiquement."); }
+    }
   };
 
   const formatSize = (bytes: number) => {
