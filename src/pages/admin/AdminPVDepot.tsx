@@ -576,39 +576,36 @@ function AdminPVDepotContent() {
 
   const reindex = async (filePath: string) => {
     setStatus(filePath, { path: filePath, status: "indexing", message: "Téléchargement..." });
+    const token = crypto.randomUUID();
+    let lockAcquired = false;
     try {
       const { data, error } = await supabase.storage.from("pv-documents").download(filePath);
       if (error || !data) throw new Error("Impossible de télécharger le fichier");
-
       const arrayBuffer = await data.arrayBuffer();
       const { text, usedOcr } = await extractText(arrayBuffer, (msg) =>
         setStatus(filePath, { path: filePath, status: "indexing", message: msg })
       );
-
-      console.log(`[REINDEX] path=${filePath} text.length=${text?.length} usedOcr=${usedOcr}`);
-      setStatus(filePath, { path: filePath, status: "indexing", message: "Indexation..." });
       const authHeader = await getAuthHeader();
+      await callStorageMutation({ action: "lock-acquire", filename: filePath, token }, authHeader);
+      lockAcquired = true;
+      setStatus(filePath, { path: filePath, status: "indexing", message: "Indexation atomique..." });
       const resp = await fetch(EDGE_FUNCTION_URL, {
         method: "POST",
         headers: { ...authHeader, "Content-Type": "application/json" },
-        body: JSON.stringify({ text, filename: filePath, original_filename: filePath.split("/").pop() }),
+        body: JSON.stringify({ text, filename: filePath, original_filename: filePath.split("/").pop(), lockToken: token }),
       });
-      const result = await resp.json();
-      console.log(`[REINDEX RESP] status=${resp.status}`, result);
+      const result = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(result.error ?? "Erreur serveur");
-      if (!result.chunks_indexed) throw new Error("Aucune section indexée — texte trop court ou non reconnu");
-      setStatus(filePath, {
-        path: filePath,
-        status: "done",
-        message: `${result.chunks_indexed} sections indexées${usedOcr ? " (via OCR)" : ""}`,
-      });
+      if (!Number.isInteger(result.chunks_indexed) || result.chunks_indexed <= 0) throw new Error("Aucune section indexée ou réponse serveur invalide");
+      setStatus(filePath, { path: filePath, status: "done", message: `${result.chunks_indexed} sections indexées${usedOcr ? " (via OCR)" : ""}` });
       await loadFiles();
     } catch (err) {
-      setStatus(filePath, {
-        path: filePath,
-        status: "error",
-        message: err instanceof Error ? err.message : "Erreur",
-      });
+      setStatus(filePath, { path: filePath, status: "error", message: err instanceof Error ? err.message : "Erreur" });
+    } finally {
+      if (lockAcquired) {
+        try { await callStorageMutation({ action: "lock-release", filename: filePath, token }); }
+        catch { toast.error("Le verrou expirera automatiquement."); }
+      }
     }
   };
 
