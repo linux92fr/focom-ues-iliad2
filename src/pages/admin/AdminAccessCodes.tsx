@@ -7,7 +7,15 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { Check, Copy, KeyRound, Loader2, Plus, ShieldOff } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Check, Copy, FileText, KeyRound, Loader2, Plus, ShieldOff } from "lucide-react";
 
 type AccessCode = {
   id: string;
@@ -16,6 +24,18 @@ type AccessCode = {
   created_at: string;
   last_used_at: string | null;
   revoked_at: string | null;
+};
+
+type DocumentOption = {
+  id: string;
+  title: string;
+  file_name: string;
+  storage_provider: string;
+};
+
+type CodeDocumentGrant = {
+  access_code_id: string;
+  document_id: string;
 };
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -32,19 +52,48 @@ const formatDate = (iso: string | null) =>
 
 export default function AdminAccessCodes() {
   const [codes, setCodes] = useState<AccessCode[]>([]);
+  const [documents, setDocuments] = useState<DocumentOption[]>([]);
+  const [grantsByCode, setGrantsByCode] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
+  const [editingCode, setEditingCode] = useState<AccessCode | null>(null);
+  const [selectedDocIds, setSelectedDocIds] = useState<string[]>([]);
+  const [savingGrants, setSavingGrants] = useState(false);
 
   const loadCodes = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase
-      .from("document_access_codes")
-      .select("id,code,full_name,created_at,last_used_at,revoked_at")
-      .order("created_at", { ascending: false });
-    if (error) toast.error("Impossible de charger les codes d'accès.");
-    else setCodes((data ?? []) as AccessCode[]);
+    const [codesRes, docsRes, grantsRes] = await Promise.all([
+      supabase
+        .from("document_access_codes")
+        .select("id,code,full_name,created_at,last_used_at,revoked_at")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("documents")
+        .select("id,title,file_name,storage_provider")
+        .eq("is_archived", false)
+        .eq("storage_provider", "supabase")
+        .order("title", { ascending: true }),
+      supabase
+        .from("document_access_code_documents" as never)
+        .select("access_code_id,document_id"),
+    ]);
+    if (codesRes.error) toast.error("Impossible de charger les codes d'accès.");
+    else setCodes((codesRes.data ?? []) as AccessCode[]);
+
+    if (!docsRes.error) setDocuments((docsRes.data ?? []) as DocumentOption[]);
+
+    if (grantsRes.error) {
+      toast.error("Impossible de charger les associations de documents.");
+    } else {
+      const grouped: Record<string, string[]> = {};
+      for (const row of (grantsRes.data ?? []) as CodeDocumentGrant[]) {
+        if (!grouped[row.access_code_id]) grouped[row.access_code_id] = [];
+        grouped[row.access_code_id].push(row.document_id);
+      }
+      setGrantsByCode(grouped);
+    }
     setLoading(false);
   }, []);
 
@@ -100,9 +149,93 @@ export default function AdminAccessCodes() {
     }
   };
 
+  const openGrantsDialog = (row: AccessCode) => {
+    setEditingCode(row);
+    setSelectedDocIds(grantsByCode[row.id] ?? []);
+  };
+
+  const toggleDocSelection = (docId: string) => {
+    setSelectedDocIds((prev) =>
+      prev.includes(docId) ? prev.filter((id) => id !== docId) : [...prev, docId],
+    );
+  };
+
+  const saveGrants = async () => {
+    if (!editingCode) return;
+    setSavingGrants(true);
+    try {
+      const { error } = await supabase.rpc(
+        "replace_document_access_code_documents" as never,
+        {
+          p_access_code_id: editingCode.id,
+          p_document_ids: selectedDocIds,
+        } as never,
+      );
+      if (error) throw error;
+
+      toast.success("Autorisations mises à jour");
+      setEditingCode(null);
+      await loadCodes();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Enregistrement impossible.");
+    } finally {
+      setSavingGrants(false);
+    }
+  };
+
   return (
-    <AdminAuthGuard>
+    <AdminAuthGuard allowedRoles={["admin"]}>
       <AdminLayout title="Codes d'accès documents" breadcrumb={["Administration", "Codes d'accès"]}>
+        <Dialog open={Boolean(editingCode)} onOpenChange={(open) => { if (!open) setEditingCode(null); }}>
+          <DialogContent className="max-w-lg">
+            <DialogHeader>
+              <DialogTitle>Documents autorisés — {editingCode?.code}</DialogTitle>
+              <DialogDescription>
+                Sélectionnez les documents accessibles avec ce code invité. Un code sans document
+                associé ne donne accès à aucun fichier.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="max-h-72 space-y-2 overflow-y-auto py-2">
+              {documents.length === 0 ? (
+                <p className="text-sm text-slate-500">Aucun document Supabase actif disponible.</p>
+              ) : (
+                documents.map((doc) => {
+                  const checked = selectedDocIds.includes(doc.id);
+                  return (
+                    <label
+                      key={doc.id}
+                      className="flex cursor-pointer items-start gap-3 rounded-lg border border-slate-200 p-3 hover:bg-slate-50"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleDocSelection(doc.id)}
+                        className="mt-1 h-4 w-4 rounded border-slate-300 text-teal-600"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-sm font-semibold text-slate-900">{doc.title}</div>
+                        <div className="truncate text-xs text-slate-500">{doc.file_name}</div>
+                      </div>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setEditingCode(null)} disabled={savingGrants}>
+                Annuler
+              </Button>
+              <Button
+                onClick={() => void saveGrants()}
+                disabled={savingGrants}
+                className="bg-teal-600 text-white hover:bg-teal-700"
+              >
+                {savingGrants && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                Enregistrer
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
         <div className="space-y-6">
           <Card className="border-slate-200 shadow-sm">
             <CardContent className="space-y-4 p-6">
@@ -156,7 +289,7 @@ export default function AdminAccessCodes() {
                   <table className="w-full">
                     <thead className="border-b border-slate-200 bg-slate-50">
                       <tr>
-                        {["Code", "Destinataire", "Créé le", "Dernière utilisation", "Statut", "Actions"].map(
+                        {["Code", "Destinataire", "Documents autorisés", "Créé le", "Dernière utilisation", "Statut", "Actions"].map(
                           (header) => (
                             <th key={header} className="p-4 text-left text-sm font-semibold text-slate-600">
                               {header}
@@ -190,6 +323,29 @@ export default function AdminAccessCodes() {
                               </span>
                             )}
                           </td>
+                          <td className="p-4 text-sm">
+                            {(() => {
+                              const ids = grantsByCode[row.id] ?? [];
+                              if (ids.length === 0) {
+                                return (
+                                  <Badge
+                                    variant="secondary"
+                                    className={row.revoked_at ? "bg-slate-100 text-[10px] text-slate-500" : "bg-amber-50 text-[10px] text-amber-800"}
+                                  >
+                                    Aucun document associé
+                                  </Badge>
+                                );
+                              }
+                              const names = ids
+                                .map((id) => documents.find((d) => d.id === id)?.title || id)
+                                .join(", ");
+                              return (
+                                <span className="line-clamp-2 text-xs text-slate-700" title={names}>
+                                  {ids.length} document{ids.length > 1 ? "s" : ""} : {names}
+                                </span>
+                              );
+                            })()}
+                          </td>
                           <td className="p-4 text-sm text-slate-500">{formatDate(row.created_at)}</td>
                           <td className="p-4 text-sm text-slate-500">{formatDate(row.last_used_at)}</td>
                           <td className="p-4">
@@ -204,23 +360,34 @@ export default function AdminAccessCodes() {
                             )}
                           </td>
                           <td className="p-4">
-                            {!row.revoked_at && (
+                            <div className="flex flex-wrap items-center gap-1">
                               <Button
-                                variant="ghost"
+                                variant="outline"
                                 size="sm"
-                                onClick={() => void handleRevoke(row)}
-                                className="gap-2 text-red-600 hover:text-red-700"
+                                onClick={() => openGrantsDialog(row)}
+                                className="gap-1.5"
                               >
-                                <ShieldOff className="h-4 w-4" />
-                                Révoquer
+                                <FileText className="h-3.5 w-3.5" />
+                                Documents
                               </Button>
-                            )}
+                              {!row.revoked_at && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => void handleRevoke(row)}
+                                  className="gap-2 text-red-600 hover:text-red-700"
+                                >
+                                  <ShieldOff className="h-4 w-4" />
+                                  Révoquer
+                                </Button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       ))}
                       {codes.length === 0 && (
                         <tr>
-                          <td colSpan={6} className="p-10 text-center text-slate-400">
+                          <td colSpan={7} className="p-10 text-center text-slate-400">
                             Aucun code d'accès pour le moment
                           </td>
                         </tr>

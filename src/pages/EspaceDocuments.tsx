@@ -96,6 +96,43 @@ export default function EspaceDocuments() {
   const fetchData = useCallback(async () => {
     if (!user && !guest) return;
     setLoading(true);
+    if (!user && guest) {
+      try {
+        const response = await fetch(`${ONLYOFFICE_API_URL}/onlyoffice/guest-documents`, {
+          headers: { authorization: `Bearer ${guest.token}` },
+        });
+        if (response.status === 401 || response.status === 403) {
+          window.localStorage.removeItem(GUEST_STORAGE_KEY);
+          setGuest(null);
+          setDocuments([]);
+          setCategories([]);
+          setRoles([]);
+          toast.error("Votre code d'accès invité a été révoqué ou a expiré.");
+          return;
+        }
+        if (!response.ok) {
+          setDocuments([]);
+          setCategories([]);
+          toast.error("Impossible de charger vos documents autorisés.");
+          return;
+        }
+        const payload = (await response.json()) as {
+          documents?: Doc[];
+          categories?: Category[];
+        };
+        setDocuments(payload.documents ?? []);
+        setCategories(payload.categories ?? []);
+        setRoles([]);
+      } catch {
+        setDocuments([]);
+        setCategories([]);
+        toast.error("Erreur réseau lors du chargement de vos documents autorisés.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     const [docsResult, catsResult, rolesResult] = await Promise.all([
       supabase
         .from("documents")

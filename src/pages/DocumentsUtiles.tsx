@@ -35,6 +35,7 @@ type DocumentRow = {
   file_type: string | null;
   created_at: string;
   storage_provider: string;
+  storage_bucket?: string | null;
   document_categories?: { name: string } | null;
 };
 
@@ -110,10 +111,13 @@ export default function DocumentsUtiles() {
   const categoryFilters = useMemo(() => ["Toutes", ...categories.map((cat) => cat.name)], [categories]);
 
   const filteredDocuments = documents.filter((doc) => {
+    const isPublicOrKdrive =
+      doc.storage_provider === "kdrive" || (doc.storage_bucket ?? BUCKET) === BUCKET;
     const category = doc.document_categories?.name || "Sans catégorie";
     const type = getDocType(doc.file_type, doc.file_name);
     const q = searchQuery.toLowerCase();
     return (
+      isPublicOrKdrive &&
       (selectedCategory === "Toutes" || category === selectedCategory) &&
       (selectedType === "Tous" || type === selectedType) &&
       (q === "" ||
