@@ -25,6 +25,7 @@ type Doc = {
   created_at: string;
   is_archived: boolean;
   storage_provider: string;
+  storage_bucket?: string | null;
   document_categories?: { name: string } | null;
 };
 
@@ -95,11 +96,12 @@ export default function AdminDocuments() {
     return { file_path: data.path as string, storage_provider: "kdrive", file_size: (data.size as number) ?? file.size };
   };
 
-  const removeFile = async (doc: Pick<Doc, "id" | "storage_provider">, path: string) => {
+  const removeFile = async (doc: Pick<Doc, "id" | "storage_provider" | "storage_bucket">, path: string) => {
     if (doc.storage_provider === "kdrive") {
       await supabase.functions.invoke("documents-kdrive?action=delete", { body: { documentId: doc.id, path } });
     } else {
-      await supabase.storage.from(BUCKET).remove([path]);
+      const bucket = doc.storage_bucket || BUCKET;
+      await supabase.storage.from(bucket).remove([path]);
     }
   };
 
@@ -112,7 +114,7 @@ export default function AdminDocuments() {
       let fileData = {};
       if (form.file) {
         const uploaded = await uploadFile(form.file);
-        fileData = { file_name: form.file.name, file_path: uploaded.file_path, file_size: uploaded.file_size, file_type: form.file.type || null, storage_provider: uploaded.storage_provider };
+        fileData = { file_name: form.file.name, file_path: uploaded.file_path, file_size: uploaded.file_size, file_type: form.file.type || null, storage_provider: uploaded.storage_provider, storage_bucket: "documents" };
       }
       const payload = {
         title: form.title.trim(),
@@ -129,9 +131,10 @@ export default function AdminDocuments() {
       if (modal?.mode === "edit" && modal.item) {
         const oldPath = modal.item.file_path;
         const oldProvider = modal.item.storage_provider;
+        const oldBucket = modal.item.storage_bucket;
         const { error } = await supabase.from("documents").update(payload as never).eq("id", modal.item.id);
         if (error) throw error;
-        if (form.file && oldPath) await removeFile({ id: modal.item.id, storage_provider: oldProvider }, oldPath);
+        if (form.file && oldPath) await removeFile({ id: modal.item.id, storage_provider: oldProvider, storage_bucket: oldBucket }, oldPath);
         toast.success("Document mis à jour");
       }
       setModal(null);
@@ -166,7 +169,14 @@ export default function AdminDocuments() {
 
   const handleDownload = async (doc: Doc) => {
     if (doc.storage_provider !== "kdrive") {
-      const { data } = supabase.storage.from(BUCKET).getPublicUrl(doc.file_path);
+      const bucket = doc.storage_bucket || BUCKET;
+      if (bucket !== BUCKET) {
+        const { data, error } = await supabase.storage.from(bucket).createSignedUrl(doc.file_path, 300);
+        if (error || !data?.signedUrl) return toast.error("Lien indisponible");
+        window.open(data.signedUrl, "_blank", "noopener,noreferrer");
+        return;
+      }
+      const { data } = supabase.storage.from(bucket).getPublicUrl(doc.file_path);
       if (!data.publicUrl) return toast.error("Lien indisponible");
       window.open(data.publicUrl, "_blank", "noopener,noreferrer");
       return;
