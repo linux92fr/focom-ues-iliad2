@@ -122,6 +122,8 @@ function PermissionsContent() {
     return [...grouped.entries()].map(([id, assignedRoles]) => ({ id, assignedRoles }));
   }, [data]);
 
+  const selectedUserIsAdmin = userRoles.find((item) => item.id === selectedUser)?.assignedRoles.includes("admin") ?? false;
+
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["onlyoffice-permissions-admin"] });
   };
@@ -233,10 +235,11 @@ function PermissionsContent() {
           <Card><CardHeader><CardTitle className="flex items-center gap-2"><Users className="h-5 w-5" />Exceptions individuelles</CardTitle></CardHeader><CardContent className="space-y-4">
             {userRoles.length === 0 ? <div className="rounded-lg border border-dashed p-8 text-center"><Users className="mx-auto mb-3 h-8 w-8 text-slate-400" /><p className="font-medium">Aucun utilisateur avec un rôle enregistré</p><p className="mt-1 text-sm text-slate-500">Les comptes apparaîtront ici lorsqu'un rôle leur sera attribué dans user_roles. Aucun compte n'est créé depuis cette page.</p></div> : <>
               <div className="max-w-xl space-y-2"><label className="text-sm font-medium">Utilisateur</label><Select value={selectedUser} onValueChange={setSelectedUser}><SelectTrigger><SelectValue placeholder="Choisir un utilisateur" /></SelectTrigger><SelectContent>{userRoles.map((item) => <SelectItem key={item.id} value={item.id}>{item.id} — {item.assignedRoles.map(roleLabel).join(", ")}</SelectItem>)}</SelectContent></Select></div>
+              {selectedUserIsAdmin && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Cet utilisateur possède le rôle administrateur. L’API lui accorde systématiquement tous les droits ; les exceptions individuelles ne sont donc pas appliquées et sont désactivées ici.</div>}
               {selectedUser && <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b bg-slate-50 text-left"><th className="p-3">Droit</th><th className="p-3">Valeur individuelle</th></tr></thead><tbody>
-                {permissionFields.map(({ key, label }) => <tr key={key} className="border-b"><td className="p-3 font-medium">{label}</td><td className="p-3"><Select value={userDraft[key]} onValueChange={(value) => updateUser(key, value as UserDraft[PermissionKey])}><SelectTrigger className="max-w-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="inherit">Hériter du rôle</SelectItem><SelectItem value="allow">Autoriser</SelectItem><SelectItem value="deny">Refuser</SelectItem></SelectContent></Select></td></tr>)}
+                {permissionFields.map(({ key, label }) => <tr key={key} className="border-b"><td className="p-3 font-medium">{label}</td><td className="p-3"><Select value={userDraft[key]} onValueChange={(value) => updateUser(key, value as UserDraft[PermissionKey])}><SelectTrigger className="max-w-xs" disabled={selectedUserIsAdmin}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="inherit">Hériter du rôle</SelectItem><SelectItem value="allow">Autoriser</SelectItem><SelectItem value="deny">Refuser</SelectItem></SelectContent></Select></td></tr>)}
               </tbody></table></div>}
-              <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={resetUser} disabled={!selectedUser || saving}><RotateCcw className="mr-2 h-4 w-4" />Effacer les exceptions</Button><Button onClick={saveUser} disabled={!selectedUser || saving}><Save className="mr-2 h-4 w-4" />Enregistrer l'utilisateur</Button></div>
+              <div className="flex flex-wrap justify-end gap-2"><Button variant="outline" onClick={resetUser} disabled={!selectedUser || saving || selectedUserIsAdmin}><RotateCcw className="mr-2 h-4 w-4" />Effacer les exceptions</Button><Button onClick={saveUser} disabled={!selectedUser || saving || selectedUserIsAdmin}><Save className="mr-2 h-4 w-4" />Enregistrer l'utilisateur</Button></div>
             </>}
           </CardContent></Card>
         </TabsContent>
