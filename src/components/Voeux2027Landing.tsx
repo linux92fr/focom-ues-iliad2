@@ -285,11 +285,19 @@ export default function Voeux2027Landing({ onEnterSite }: Voeux2027LandingProps)
                   "radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(56,189,248,0.14) 55%, transparent 78%)",
               }}
             />
-            <div className="pointer-events-none absolute inset-[11%] rounded-full bg-white shadow-inner" />
+            <svg
+              viewBox="0 0 100 100"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            >
+              <circle cx="50" cy="50" r="40.5" fill="#ffffff" />
+              <path d="M 22.08 11.57 A 47.5 47.5 0 0 1 77.92 11.57 L 72.34 19.26 A 38 38 0 0 0 27.66 19.26 Z" fill="#ffffff" />
+              <path d="M 89.40 72.75 A 45.5 45.5 0 0 1 10.60 72.75 L 17.09 69.00 A 38 38 0 0 0 82.91 69.00 Z" fill="#ffffff" />
+            </svg>
             <img
               src="/logo-focom.png"
               alt="Logo FO COM UES ILIAD"
-              className="relative z-10 h-full w-full object-contain drop-shadow-[0_0_8px_rgba(255,255,255,0.65)]"
+              className="relative z-10 h-full w-full object-contain"
             />
           </div>
           <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1 text-xs text-sky-200">

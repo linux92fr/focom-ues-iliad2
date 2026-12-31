@@ -233,11 +233,19 @@ export function NouvelAn2027Widget() {
             style={{ background: "conic-gradient(from 0deg, #dc2626, #f59e0b, #38bdf8, #dc2626)" }}
           />
           <div className="focom-logo-float relative h-24 w-24 sm:h-28 sm:w-28">
-            <div className="pointer-events-none absolute inset-[11%] rounded-full bg-white shadow-inner" />
+            <svg
+              viewBox="0 0 100 100"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            >
+              <circle cx="50" cy="50" r="40.5" fill="#ffffff" />
+              <path d="M 22.08 11.57 A 47.5 47.5 0 0 1 77.92 11.57 L 72.34 19.26 A 38 38 0 0 0 27.66 19.26 Z" fill="#ffffff" />
+              <path d="M 89.40 72.75 A 45.5 45.5 0 0 1 10.60 72.75 L 17.09 69.00 A 38 38 0 0 0 82.91 69.00 Z" fill="#ffffff" />
+            </svg>
             <img
               src="/logo-focom.png"
               alt="Logo FO COM UES ILIAD"
-              className="relative z-10 h-full w-full object-contain drop-shadow-[0_0_8px_rgba(255,255,255,0.65)]"
+              className="relative z-10 h-full w-full object-contain"
             />
           </div>
         </div>
