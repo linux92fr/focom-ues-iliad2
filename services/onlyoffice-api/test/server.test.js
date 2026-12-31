@@ -879,6 +879,85 @@ test("adversarial security: expired/tampered/mismatched tokens, DS JWT without u
   assert.deepEqual(await noKeyCbRes.json(), { error: 1 });
 });
 
+test("rate limiting on /guest-documents and /source: normal requests, 429 + Retry-After, client isolation, concurrent /source, and invalid token rejection", async () => {
+  const prevTrustProxy = app.get("trust proxy");
+  app.set("trust proxy", 1);
+  app.locals.guestDocumentsRateLimiter = createRateLimiter({ windowMs: 60000, maxRequests: 2 });
+  app.locals.sourceRateLimiter = createRateLimiter({ windowMs: 60000, maxRequests: 5 });
+
+  try {
+    // 1. /guest-documents: 2 normal requests allowed, 3rd returns 429 + Retry-After
+    const sessionRes = await realFetch(`${baseUrl}/api/onlyoffice/guest-session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: "VALID123", name: "Invité Test" }),
+    });
+    assert.equal(sessionRes.status, 200);
+    const { token: guestToken } = await sessionRes.json();
+
+    const g1 = await realFetch(`${baseUrl}/api/onlyoffice/guest-documents`, {
+      headers: { authorization: `Bearer ${guestToken}`, "x-forwarded-for": "198.51.100.10" },
+    });
+    const g2 = await realFetch(`${baseUrl}/api/onlyoffice/guest-documents`, {
+      headers: { authorization: `Bearer ${guestToken}`, "x-forwarded-for": "198.51.100.10" },
+    });
+    const g3 = await realFetch(`${baseUrl}/api/onlyoffice/guest-documents`, {
+      headers: { authorization: `Bearer ${guestToken}`, "x-forwarded-for": "198.51.100.10" },
+    });
+    assert.equal(g1.status, 200);
+    assert.equal(g2.status, 200);
+    assert.equal(g3.status, 429);
+    assert.ok(Number(g3.headers.get("retry-after")) >= 1);
+    assert.deepEqual(await g3.json(), { error: "Trop de tentatives. Merci de réessayer plus tard." });
+
+    // Distinct client IP is isolated and still succeeds
+    const gOtherClient = await realFetch(`${baseUrl}/api/onlyoffice/guest-documents`, {
+      headers: { authorization: `Bearer ${guestToken}`, "x-forwarded-for": "198.51.100.11" },
+    });
+    assert.equal(gOtherClient.status, 200);
+
+    // 2. /source: 5 concurrent document openings allowed, 6th returns 429 + Retry-After
+    const cfgRes = await realFetch(`${baseUrl}/api/onlyoffice/config`, {
+      method: "POST",
+      headers: { authorization: "Bearer supabase-user-token", "content-type": "application/json" },
+      body: JSON.stringify({ documentId: documentRow.id, mode: "view" }),
+    });
+    assert.equal(cfgRes.status, 200);
+    const { config } = await cfgRes.json();
+    const sourceUrl = new URL(config.document.url);
+    const validSourceToken = sourceUrl.searchParams.get("token");
+    const dsJwt = jwt.sign({ payload: { url: config.document.url } }, process.env.ONLYOFFICE_JWT_SECRET, { algorithm: "HS256", expiresIn: "5m" });
+
+    const concurrent = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(validSourceToken)}`, {
+          headers: { authorization: `Bearer ${dsJwt}`, "x-forwarded-for": "198.51.100.20" },
+        }),
+      ),
+    );
+    for (const res of concurrent) {
+      assert.equal(res.status, 200);
+    }
+
+    const s6 = await realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(validSourceToken)}`, {
+      headers: { authorization: `Bearer ${dsJwt}`, "x-forwarded-for": "198.51.100.20" },
+    });
+    assert.equal(s6.status, 429);
+    assert.ok(Number(s6.headers.get("retry-after")) >= 1);
+    assert.deepEqual(await s6.json(), { error: "Trop de tentatives. Merci de réessayer plus tard." });
+
+    // Distinct client IP on /source with invalid token still gets 401 (no rate limit bypass of auth)
+    const sInvalid = await realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(validSourceToken)}`, {
+      headers: { authorization: "Bearer invalid.ds.jwt", "x-forwarded-for": "198.51.100.21" },
+    });
+    assert.equal(sInvalid.status, 401);
+  } finally {
+    app.set("trust proxy", prevTrustProxy);
+    delete app.locals.guestDocumentsRateLimiter;
+    delete app.locals.sourceRateLimiter;
+  }
+});
+
 test.after(() => {
   server.close();
   mockDocsHttpServer.close();

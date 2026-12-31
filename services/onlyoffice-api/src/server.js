@@ -74,6 +74,26 @@ const GUEST_SESSION_RATE_LIMIT_MAX = resolvePositiveInt(
   10,
   "GUEST_SESSION_RATE_LIMIT_MAX",
 );
+const GUEST_DOCUMENTS_RATE_LIMIT_WINDOW_MS = resolvePositiveInt(
+  process.env.GUEST_DOCUMENTS_RATE_LIMIT_WINDOW_MS,
+  60000,
+  "GUEST_DOCUMENTS_RATE_LIMIT_WINDOW_MS",
+);
+const GUEST_DOCUMENTS_RATE_LIMIT_MAX = resolvePositiveInt(
+  process.env.GUEST_DOCUMENTS_RATE_LIMIT_MAX,
+  60,
+  "GUEST_DOCUMENTS_RATE_LIMIT_MAX",
+);
+const SOURCE_RATE_LIMIT_WINDOW_MS = resolvePositiveInt(
+  process.env.SOURCE_RATE_LIMIT_WINDOW_MS,
+  60000,
+  "SOURCE_RATE_LIMIT_WINDOW_MS",
+);
+const SOURCE_RATE_LIMIT_MAX = resolvePositiveInt(
+  process.env.SOURCE_RATE_LIMIT_MAX,
+  300,
+  "SOURCE_RATE_LIMIT_MAX",
+);
 const RATE_LIMIT_MAX_ENTRIES = resolvePositiveInt(
   process.env.RATE_LIMIT_MAX_ENTRIES,
   10000,
@@ -618,6 +638,16 @@ const guestSessionRateLimiter = createRateLimiter({
   maxRequests: GUEST_SESSION_RATE_LIMIT_MAX,
   maxEntries: RATE_LIMIT_MAX_ENTRIES,
 });
+const guestDocumentsRateLimiter = createRateLimiter({
+  windowMs: GUEST_DOCUMENTS_RATE_LIMIT_WINDOW_MS,
+  maxRequests: GUEST_DOCUMENTS_RATE_LIMIT_MAX,
+  maxEntries: RATE_LIMIT_MAX_ENTRIES,
+});
+const sourceRateLimiter = createRateLimiter({
+  windowMs: SOURCE_RATE_LIMIT_WINDOW_MS,
+  maxRequests: SOURCE_RATE_LIMIT_MAX,
+  maxEntries: RATE_LIMIT_MAX_ENTRIES,
+});
 
 const app = express();
 app.disable("x-powered-by");
@@ -724,7 +754,11 @@ app.post(
   },
 );
 
-app.get("/api/onlyoffice/guest-documents", async (request, response, next) => {
+app.get(
+  "/api/onlyoffice/guest-documents",
+  (request, response, next) =>
+    (app.locals.guestDocumentsRateLimiter ?? guestDocumentsRateLimiter)(request, response, next),
+  async (request, response, next) => {
   try {
     const token = bearerToken(request);
     let guest;
@@ -829,7 +863,11 @@ app.post("/api/onlyoffice/config", async (request, response, next) => {
   }
 });
 
-app.get("/api/onlyoffice/source", async (request, response, next) => {
+app.get(
+  "/api/onlyoffice/source",
+  (request, response, next) =>
+    (app.locals.sourceRateLimiter ?? sourceRateLimiter)(request, response, next),
+  async (request, response, next) => {
   try {
     const requireDsJwt =
       typeof app.locals.requireSourceDsJwt === "boolean"
