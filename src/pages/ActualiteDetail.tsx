@@ -9,6 +9,7 @@ import { PageBreadcrumb } from "@/components/PageBreadcrumb";
 import { ArrowLeft, Calendar, Loader2, Share2 } from "lucide-react";
 import { toast } from "sonner";
 import { ShareWhatsAppButton } from "@/components/ShareWhatsAppButton";
+import { NouvelAn2027Widget } from "@/components/NouvelAn2027Widget";
 import { buildArticleShareText } from "@/lib/whatsapp";
 import type { Tables } from "@/integrations/supabase/types";
 
@@ -149,10 +150,34 @@ const ActualiteDetail = () => {
                   {article.excerpt}
                 </p>
               )}
-              <div
-                className="prose prose-lg max-w-none"
-                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(article.content || "") }}
-              />
+              {(() => {
+                const rawContent = article.content || "";
+                const widgetMarker = /<div[^>]*data-focom-widget=["']nouvel-an-2027["'][^>]*>\s*<\/div>/gi;
+                if (!widgetMarker.test(rawContent)) {
+                  return (
+                    <div
+                      className="prose prose-lg max-w-none"
+                      dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(rawContent) }}
+                    />
+                  );
+                }
+                const parts = rawContent.split(/<div[^>]*data-focom-widget=["']nouvel-an-2027["'][^>]*>\s*<\/div>/gi);
+                return (
+                  <div className="space-y-6">
+                    {parts.map((part, idx) => (
+                      <div key={idx}>
+                        {part.trim() && (
+                          <div
+                            className="prose prose-lg max-w-none"
+                            dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(part) }}
+                          />
+                        )}
+                        {idx < parts.length - 1 && <NouvelAn2027Widget />}
+                      </div>
+                    ))}
+                  </div>
+                );
+              })()}
 
               <div className="mt-8 pt-8 border-t flex items-center justify-between gap-2">
                 <span className="text-muted-foreground text-sm">Partagez cette actualité</span>
