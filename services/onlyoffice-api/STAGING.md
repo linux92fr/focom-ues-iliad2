@@ -1,54 +1,74 @@
 # Dossier de préparation au staging — API ONLYOFFICE
 
-Ce document décrit l'architecture cible, la configuration, les contrôles de sécurité et les procédures de test et de retour arrière pour déployer l'API ONLYOFFICE durcie en **environnement de staging isolé** (sans impacter la production).
+Ce document décrit l'architecture de staging **réellement applicable** compte tenu des contraintes matérielles et réseau de la VM Debian (`192.168.1.118`, Debian 12 ARM64, 2 vCPU, ~3 Go RAM, Nginx inactif, Cloudflare Tunnel actif) et du projet Supabase `ONLYOFFICE V31 STAGING` (`yfcgocvapgfgehvdlqof`, `eu-west-3`).
 
 ---
 
-## 1. Architecture cible
+## 1. Contrainte matérielle majeure et architecture recommandée
+
+- **Pourquoi un second ONLYOFFICE Document Server est exclu sur la VM Debian** :
+  - Un conteneur Document Server consomme ~1,2 à 2,0 Go de RAM au repos et dépasse 2,5 Go lors des pics de conversion/édition.
+  - La VM Debian (~3 Go RAM, 2 vCPU) héberge déjà la production (`focom-onlyoffice-api` sur `127.0.0.1:3001`, `onlyoffice-docs` sur `127.0.0.1:8080`, `cloudflared`). Un second Document Server provoquerait un risque élevé de saturation mémoire (OOM killer) affectant la production.
+- **Architecture recommandée (séparation API / Document Server)** :
+  - **Sur la VM Debian (`192.168.1.118`)** : uniquement `onlyoffice-api-staging` (Node 22 Alpine, ~40–80 Mio RAM, port hôte `127.0.0.1:3002`), sur un réseau Docker dédié `onlyoffice_staging_net` (**totalement isolé** de `onlyoffice_default`).
+  - **Sur une machine séparée** (PC de test Docker Desktop ou VM dédiée >= 4 Go RAM) : le conteneur `onlyoffice-docs-staging` avec son propre `JWT_SECRET` de staging.
+  - **Ne jamais partager** le Document Server de production (`127.0.0.1:8080`) ni son `ONLYOFFICE_JWT_SECRET` avec le staging.
 
 ```text
-Navigateur (FO COM)
-   │  1. POST /api/onlyoffice/config (JWT Supabase ou guestToken)
+Navigateur de test
+   │  1. POST /api/onlyoffice/config (JWT Supabase staging ou guestToken)
    ▼
-Reverse Proxy (Nginx / Cloudflare) ──▶ onlyoffice-api (Node 22, port 3001)
-   │                                       │
-   │  2. config.document.url =             │  3. GET /api/onlyoffice/source?token=<sourceToken>
-   │     ${PUBLIC_API_URL}/api/onlyoffice/ │     + Authorization: Bearer <DS_JWT>
-   │     source?token=<sourceToken>        ▲
-   ▼                                       │
-ONLYOFFICE Document Server (docs) ─────────┘
-   │
+Cloudflare Tunnel (cloudflared) ──▶ VM Debian 127.0.0.1:3002 (onlyoffice-api-staging)
+   │                                    │  réseau Docker: onlyoffice_staging_net
+   │  2. config.document.url =          │
+   │     ${PUBLIC_API_URL}/api/onlyoffice/source?token=<sourceToken>
+   ▼                                    ▲
+ONLYOFFICE Document Server (machine séparée)
+   │  3. GET /api/onlyoffice/source?token=<sourceToken> + Authorization: Bearer <DS_JWT>
    │  4. POST /api/onlyoffice/callback (JWT Document Server + callback.url)
    ▼
-onlyoffice-api ──(épinglage DNS + SSRF check)──▶ ONLYOFFICE Document Server
+onlyoffice-api-staging ──(DNS pinning + SSRF check)──▶ Document Server staging
    │
-   └──(Service Role + Storage API)──▶ Supabase (DB + Storage)
+   └──(Service Role + Storage API)──▶ Supabase Staging (yfcgocvapgfgehvdlqof, eu-west-3)
 ```
-
-- **Principe clé** : le navigateur ne reçoit **jamais** d'URL signée Supabase Storage. Seul Document Server télécharge le fichier via `/api/onlyoffice/source` avec un `sourceToken` éphémère (`120s`) **et** son propre JWT signé (`ONLYOFFICE_REQUIRE_SOURCE_JWT=true`).
 
 ---
 
-## 2. Variables d'environnement nécessaires (aucun secret réel)
+## 2. Inventaire des ports et réseaux
+
+| Composant | Environnement | Hôte / Réseau | Port |
+| --- | --- | --- | --- |
+| API ONLYOFFICE Prod (intouchée) | Production (Debian) | `127.0.0.1` / `onlyoffice_default` | `3001` |
+| Document Server Prod (intouché) | Production (Debian) | `127.0.0.1` / `onlyoffice_default` | `8080` |
+| **API ONLYOFFICE Staging** | **Staging (Debian)** | **`127.0.0.1` / `onlyoffice_staging_net`** | **`3002` -> `3001`** |
+| **Document Server Staging** | **Machine séparée** | **Hôte dédié / Docker isolé** | **`18080` (ou `80`/`443` via tunnel)** |
+
+---
+
+## 3. Variables d'environnement de `onlyoffice-api-staging` (aucun secret réel)
 
 ```env
+# Obligatoires (l'API refuse de démarrer si manquantes)
 PORT=3001
-TRUST_PROXY=1
 PUBLIC_API_URL=https://api-staging.example.invalid
-CORS_ORIGINS=https://staging.example.invalid
-
 ONLYOFFICE_URL=https://docs-staging.example.invalid
-ONLYOFFICE_JWT_SECRET=<SECRET_PARTAGE_API_ET_DOCUMENT_SERVER>
+ONLYOFFICE_JWT_SECRET=<SECRET_STAGING_UNIQUE_API_ET_DOCS>
+SUPABASE_URL=https://yfcgocvapgfgehvdlqof.supabase.co
+SUPABASE_ANON_KEY=<SUPABASE_STAGING_ANON_KEY>
+SUPABASE_SERVICE_ROLE_KEY=<SUPABASE_STAGING_SERVICE_ROLE_KEY>
+
+# Obligatoire pour les sauvegardes callback (sinon callback rejeté en 403)
 ONLYOFFICE_CALLBACK_ALLOWED_ORIGINS=https://docs-staging.example.invalid
+
+# Proxy et sécurité (Cloudflare Tunnel uniquement, Nginx inactif)
+TRUST_PROXY=1
+CORS_ORIGINS=https://staging.example.invalid
 ONLYOFFICE_INTERNAL_HOSTS=
 ONLYOFFICE_SOURCE_TOKEN_TTL_SECONDS=120
 ONLYOFFICE_REQUIRE_SOURCE_JWT=true
 
-SUPABASE_URL=https://<PROJECT_REF_STAGING>.supabase.co
-SUPABASE_ANON_KEY=<SUPABASE_ANON_KEY_STAGING>
-SUPABASE_SERVICE_ROLE_KEY=<SUPABASE_SERVICE_ROLE_KEY_STAGING>
+# Stockage, timeouts et rate limiting (valeurs par défaut sûres)
 DOCUMENTS_BUCKET=documents
-
 SUPABASE_TIMEOUT_MS=10000
 CALLBACK_DOWNLOAD_TIMEOUT_MS=30000
 GUEST_SESSION_RATE_LIMIT_WINDOW_MS=60000
@@ -56,85 +76,60 @@ GUEST_SESSION_RATE_LIMIT_MAX=10
 RATE_LIMIT_MAX_ENTRIES=10000
 ```
 
-> **Important** :
-> - `TRUST_PROXY` doit correspondre au nombre exact de proxys de confiance (ex. `1` si Nginx est devant Node, ou `2` si Cloudflare + Nginx ; `false` en accès direct). Ne jamais utiliser `true` aveuglément.
-> - Ne jamais définir `ONLYOFFICE_REQUIRE_SOURCE_JWT=false` hors diagnostic temporaire isolé.
+> **Règles critiques** :
+> - `TRUST_PROXY=1` car `cloudflared` est le seul reverse proxy devant Express (Nginx est inactif).
+> - Laisser `ONLYOFFICE_INTERNAL_HOSTS=` vide si `ONLYOFFICE_CALLBACK_ALLOWED_ORIGINS` pointe vers un domaine HTTPS public Cloudflare. N'ajouter un hôte dans `ONLYOFFICE_INTERNAL_HOSTS` que si `callback.url` pointe explicitement vers une IP/nom LAN privé (ex. `192.168.1.x`), sachant que loopback (`127.0.0.1`), link-local (`169.254.0.0/16`) et metadata restent toujours bloqués.
 
 ---
 
-## 3. Configuration JWT Document Server
+## 4. Configuration JWT du Document Server de staging
 
-Dans le conteneur ONLYOFFICE Document Server de staging (`/etc/onlyoffice/documentserver/local.json` ou variables d'environnement Docker) :
+Sur la machine séparée hébergeant `onlyoffice-docs-staging` :
 
 ```env
 JWT_ENABLED=true
-JWT_SECRET=<MEME_SECRET_QUE_ONLYOFFICE_JWT_SECRET>
+JWT_SECRET=<MEME_SECRET_STAGING_QUE_ONLYOFFICE_JWT_SECRET>
 JWT_HEADER=Authorization
 JWT_IN_BODY=true
 ```
 
-- `JWT_HEADER=Authorization` est requis car `verifyDocumentServerSourceAuth()` lit `Authorization: Bearer <JWT>`.
-- Vérifier que `services.CoAuthoring.secret.inbox.string`, `outbox.string` et `session.string` utilisent le même secret que `ONLYOFFICE_JWT_SECRET`.
+---
+
+## 5. Règles de sécurité et vérifications Cloudflare Tunnel
+
+1. **Ingress `cloudflared`** : ajouter une route dédiée pointant `api-staging.<domaine>` vers `http://127.0.0.1:3002` (sans modifier les routes de production `3001`/`8080`).
+2. **Préservation de l'en-tête `Authorization`** : vérifier qu'aucune règle Cloudflare Access / WAF / Transform Rule ne bloque ou ne retire l'en-tête `Authorization: Bearer ...` sur `/api/onlyoffice/source` ni les requêtes `POST /api/onlyoffice/callback`.
+3. **Taille des requêtes** : la limite Cloudflare standard (100 Mo en offre Free) couvre le plafond API de `50 MiB`.
+4. **Rate limiting** : activer une règle Cloudflare complémentaire sur `POST /api/onlyoffice/guest-session` en plus du rate limiter Express (`10 req/min/IP`).
+5. **Interdiction de partage avec la production** :
+   - Réseau Docker distinct (`onlyoffice_staging_net`, jamais `onlyoffice_default`).
+   - Projet Supabase distinct (`yfcgocvapgfgehvdlqof`, jamais `qinekdmyycyujsrcsfbe`).
+   - `ONLYOFFICE_JWT_SECRET` distinct de la production.
 
 ---
 
-## 4. Configuration réseau
+## 6. Procédure de déploiement futur du staging (avec autorisation humaine)
 
-- Exposer `onlyoffice-api` uniquement derrière le reverse proxy HTTPS (`127.0.0.1:3001` ou réseau Docker interne).
-- Vérifier la résolution DNS bidirectionnelle :
-  - `onlyoffice-docs` doit pouvoir joindre `PUBLIC_API_URL/api/onlyoffice/source` et `PUBLIC_API_URL/api/onlyoffice/callback`.
-  - `onlyoffice-api` doit pouvoir joindre `ONLYOFFICE_URL/healthcheck` ainsi que l'origine listée dans `ONLYOFFICE_CALLBACK_ALLOWED_ORIGINS`.
-- Si `callback.url` utilise un nom d'hôte interne Docker (ex. `http://onlyoffice-docs`), ajouter explicitement ce nom d'hôte à `ONLYOFFICE_INTERNAL_HOSTS` et son origine à `ONLYOFFICE_CALLBACK_ALLOWED_ORIGINS`. Sinon, laisser `ONLYOFFICE_INTERNAL_HOSTS=` vide.
-
----
-
-## 5. Configuration callback et stockage
-
-- `ONLYOFFICE_CALLBACK_ALLOWED_ORIGINS` est **obligatoire** (aucun repli sur `ONLYOFFICE_URL`).
-- Le callback rejette :
-  - les redirections HTTP (`3xx`),
-  - les IP privées/réservées/loopback/link-local/metadata/IPv4-mapped IPv6 (sauf plages RFC1918/ULA pour les hôtes explicitement autorisés dans `ONLYOFFICE_INTERNAL_HOSTS`),
-  - les fichiers > `50 MiB`,
-  - les documents archivés (`is_archived !== false`) ou hors fournisseur `supabase`.
-- Les sauvegardes concurrentes sur un même `documentId` sont sérialisées en mémoire et protégées contre les doublons par un cache SHA-256 (1000 entrées max).
+1. Vérifier sur la VM Debian que `127.0.0.1:3002` est libre et que `free -m` dispose d'au moins `300 Mo` de RAM disponible (aucun Document Server supplémentaire sur la VM).
+2. Créer le réseau isolé `docker network create onlyoffice_staging_net`.
+3. Construire et démarrer uniquement `onlyoffice-api-staging` mappé sur `127.0.0.1:3002:3001` avec le fichier `.env.staging` dédié (sans toucher à `onlyoffice_default` ni aux conteneurs `3001`/`8080`).
+4. Démarrer `onlyoffice-docs-staging` sur la machine séparée et configurer les deux routes Cloudflare Tunnel de staging.
+5. Vérifier `GET https://api-staging.<domaine>/api/onlyoffice/health` -> `{"ok": true, "onlyoffice": true}`.
 
 ---
 
-## 6. Points à vérifier — Nginx et Cloudflare
+## 7. Tests à effectuer avant validation du staging
 
-1. **Préservation de l'en-tête `Authorization`** :
-   - Vérifier que Nginx transmet bien `proxy_set_header Authorization $http_authorization;` vers `onlyoffice-api`.
-   - Vérifier qu'aucune règle WAF/Zero Trust/Transform Rule Cloudflare ne supprime ou ne bloque l'en-tête `Authorization: Bearer ...` sur `/api/onlyoffice/source` ni les requêtes `POST /api/onlyoffice/callback`.
-2. **Taille maximale des requêtes** :
-   - `client_max_body_size` Nginx et limites Cloudflare cohérentes avec `50 MiB` si des documents volumineux sont traités (le corps JSON du callback reste `< 256kb`, mais le document téléchargé par l'API peut atteindre `50 MiB`).
-3. **Timeouts proxy** :
-   - `proxy_read_timeout` >= `60s` sur `/api/onlyoffice/source` et `/api/onlyoffice/callback`.
-4. **Rate limiting Cloudflare** :
-   - Ajouter une règle Cloudflare dédiée sur `POST /api/onlyoffice/guest-session` en complément du rate limiter Express (`10 req/min/IP`).
-
----
-
-## 7. Procédure de test en staging
-
-1. Démarrer le staging isolé et vérifier `GET /api/onlyoffice/health` -> `{"ok": true, "onlyoffice": true}`.
-2. **Tests unitaires** : `npm --prefix services/onlyoffice-api test` (`6/6` suites).
-3. **Test navigateur (utilisateur `can_download=false`)** :
-   - Ouvrir un DOCX, XLSX et PDF dans l'éditeur.
-   - Vérifier dans l'onglet Réseau que `config.document.url` pointe vers `/api/onlyoffice/source?token=...` (aucune URL `supabase.co`).
-   - Vérifier que l'appel direct à `/api/onlyoffice/source?token=...` depuis le navigateur retourne `401`.
-4. **Test édition & sauvegarde** :
-   - Éditer un DOCX en tant que rôle autorisé, déclencher `forcesave` (`status: 6`), fermer l'onglet (`status: 2`), rouvrir et vérifier que la modification est persistée et que `document.key` a changé.
-5. **Test invité** :
-   - Ouvrir `/api/onlyoffice/guest-session` avec un code de test, vérifier la lecture seule (`edit: false, download: false, print: false`) et le `403` sur un document non associé.
-6. **Test mobile** :
-   - Ouvrir un document avec un User-Agent mobile et vérifier le passage automatique en `mode: "view"` et `type: "mobile"`.
+1. **Santé & isolation** : `/api/onlyoffice/health` OK, production `3001`/`8080` inchangée.
+2. **Proxy `/api/onlyoffice/source`** : ouvrir DOCX, XLSX, PDF (`can_download=false`) ; vérifier l'absence d'URL `supabase.co` dans le navigateur et le rejet `401` sur accès direct `/source`.
+3. **JWT Document Server via Cloudflare Tunnel** : vérifier que Document Server staging télécharge le fichier via `https://api-staging.<domaine>/api/onlyoffice/source` avec `Authorization: Bearer <DS_JWT>` (`200`).
+4. **Édition & callback** : tester `forcesave` (`status: 6`), sauvegarde (`status: 2`) et réouverture avec rotation de `document.key` sur `yfcgocvapgfgehvdlqof`.
+5. **Permissions & invités** : tester admin, multi-rôles, surcharge restrictive, invité lecture seule (`403` hors liste), code révoqué et mode mobile.
 
 ---
 
 ## 8. Procédure de retour arrière (Rollback)
 
-1. Conserver une copie de l'image/version précédente du conteneur `onlyoffice-api` avant bascule.
-2. En cas d'incident sur le staging (ou future bascule) :
-   - Arrêter le nouveau conteneur `onlyoffice-api` et redémarrer la version précédente avec sa configuration antérieure.
-   - Vérifier `GET /api/onlyoffice/health` (`200`).
-   - Aucune migration SQL destructive n'étant liée au proxy `/api/onlyoffice/source`, le rollback applicatif est immédiat et sans perte de données.
+1. Arrêter et supprimer uniquement le conteneur et le réseau de staging (`docker rm -f onlyoffice-api-staging` et `docker network rm onlyoffice_staging_net`), puis retirer la route staging dans Cloudflare Tunnel.
+2. Arrêter `onlyoffice-docs-staging` sur la machine séparée.
+3. Aucun conteneur, secret, réseau ou donnée de production n'ayant été modifié, la production (`127.0.0.1:3001` / `127.0.0.1:8080` / `onlyoffice_default`) reste 100 % intacte sans redémarrage requis.
