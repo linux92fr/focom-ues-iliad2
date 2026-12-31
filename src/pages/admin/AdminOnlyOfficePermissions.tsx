@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileClock, LockKeyhole, Save, ShieldCheck, Users, RotateCcw, Loader2, Info } from "lucide-react";
 import AdminLayout, { AdminAuthGuard } from "@/components/admin/AdminLayout";
@@ -25,6 +25,21 @@ type PermissionValues = Record<PermissionKey, boolean>;
 type UserDraft = Record<PermissionKey, "inherit" | "allow" | "deny">;
 type RoleRow = PermissionValues & { role: string; updated_at: string; updated_by: string | null };
 type UserRole = { user_id: string; role: string };
+type ProfileRow = { user_id: string; display_name: string | null; email: string | null };
+type DbResult<T> = Promise<{ data: T | null; error: unknown }>;
+type OnlyOfficeDbClient = {
+  from: (table: string) => {
+    select: (columns: string) => {
+      order: (column: string, options?: { ascending?: boolean }) => {
+        limit: (count: number) => DbResult<unknown[]>;
+      } & DbResult<unknown[]>;
+    } & DbResult<unknown[]>;
+    upsert: (values: Record<string, unknown>, options?: { onConflict?: string }) => DbResult<unknown>;
+    delete: () => {
+      eq: (column: string, value: string) => DbResult<unknown>;
+    };
+  };
+};
 type AuditRow = {
   id: number;
   actor_id: string | null;
@@ -72,22 +87,23 @@ function AdminOnlyNotice() {
 }
 
 function PermissionsContent() {
-  const db = supabase as any;
+  const db = supabase as unknown as OnlyOfficeDbClient;
   const queryClient = useQueryClient();
   const [selectedRole, setSelectedRole] = useState("representant");
   const [selectedUser, setSelectedUser] = useState("");
-  const [roleDraft, setRoleDraft] = useState<PermissionValues>(emptyRole());
-  const [userDraft, setUserDraft] = useState<UserDraft>(emptyUser());
+  const [roleDraftOverride, setRoleDraftOverride] = useState<{ role: string; values: PermissionValues } | null>(null);
+  const [userDraftOverride, setUserDraftOverride] = useState<{ userId: string; values: UserDraft } | null>(null);
   const [saving, setSaving] = useState(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["onlyoffice-permissions-admin"],
     queryFn: async () => {
-      const [roleResult, userPermissionResult, userRoleResult, auditResult] = await Promise.all([
+      const [roleResult, userPermissionResult, userRoleResult, auditResult, profileResult] = await Promise.all([
         db.from("onlyoffice_role_permissions").select("*"),
         db.from("onlyoffice_user_permissions").select("*"),
         db.from("user_roles").select("user_id, role").order("user_id"),
         db.from("onlyoffice_permission_audit").select("*").order("created_at", { ascending: false }).limit(100),
+        db.from("profiles").select("user_id, display_name, email"),
       ]);
       for (const result of [roleResult, userPermissionResult, userRoleResult, auditResult]) {
         if (result.error) throw result.error;
@@ -97,30 +113,52 @@ function PermissionsContent() {
         userRows: (userPermissionResult.data ?? []) as Array<Partial<PermissionValues> & { user_id: string }>,
         users: (userRoleResult.data ?? []) as UserRole[],
         audit: (auditResult.data ?? []) as AuditRow[],
+        profiles: (profileResult.error ? [] : (profileResult.data ?? [])) as ProfileRow[],
       };
     },
   });
 
-  useEffect(() => {
+  const baseRoleDraft = useMemo(() => {
     const row = data?.roleRows.find((item) => item.role === selectedRole);
-    setRoleDraft(row ? Object.fromEntries(permissionFields.map(({ key }) => [key, row[key]])) as PermissionValues : emptyRole());
+    return row
+      ? (Object.fromEntries(permissionFields.map(({ key }) => [key, row[key]])) as PermissionValues)
+      : emptyRole();
   }, [data, selectedRole]);
 
-  useEffect(() => {
+  const baseUserDraft = useMemo(() => {
     const row = data?.userRows.find((item) => item.user_id === selectedUser);
-    setUserDraft(row ? Object.fromEntries(permissionFields.map(({ key }) => {
-      const value = row[key];
-      return [key, value === null || value === undefined ? "inherit" : value ? "allow" : "deny"];
-    })) as UserDraft : emptyUser());
+    return row
+      ? (Object.fromEntries(
+          permissionFields.map(({ key }) => {
+            const value = row[key];
+            return [key, value === null || value === undefined ? "inherit" : value ? "allow" : "deny"];
+          }),
+        ) as UserDraft)
+      : emptyUser();
   }, [data, selectedUser]);
+
+  const roleDraft = roleDraftOverride?.role === selectedRole ? roleDraftOverride.values : baseRoleDraft;
+  const userDraft = userDraftOverride?.userId === selectedUser ? userDraftOverride.values : baseUserDraft;
+
+  const profileMap = useMemo(() => {
+    const map = new Map<string, ProfileRow>();
+    (data?.profiles ?? []).forEach((profile) => {
+      map.set(profile.user_id, profile);
+    });
+    return map;
+  }, [data]);
 
   const userRoles = useMemo(() => {
     const grouped = new Map<string, string[]>();
     (data?.users ?? []).forEach(({ user_id, role }) => {
       grouped.set(user_id, [...(grouped.get(user_id) ?? []), role]);
     });
-    return [...grouped.entries()].map(([id, assignedRoles]) => ({ id, assignedRoles }));
-  }, [data]);
+    return [...grouped.entries()].map(([id, assignedRoles]) => {
+      const profile = profileMap.get(id);
+      const displayLabel = profile?.display_name?.trim() || profile?.email?.trim() || id;
+      return { id, displayLabel, assignedRoles };
+    });
+  }, [data, profileMap]);
 
   const selectedUserIsAdmin = userRoles.find((item) => item.id === selectedUser)?.assignedRoles.includes("admin") ?? false;
 
@@ -137,6 +175,7 @@ function PermissionsContent() {
         role: selectedRole, ...roleDraft, updated_by: authData.user?.id ?? null, updated_at: new Date().toISOString(),
       }, { onConflict: "role" });
       if (saveError) throw saveError;
+      setRoleDraftOverride(null);
       await refresh();
       toast.success("Permissions du rôle enregistrées.");
     } catch (cause) {
@@ -158,6 +197,7 @@ function PermissionsContent() {
         user_id: selectedUser, ...values, updated_by: authData.user?.id ?? null, updated_at: new Date().toISOString(),
       }, { onConflict: "user_id" });
       if (saveError) throw saveError;
+      setUserDraftOverride(null);
       await refresh();
       toast.success("Exceptions individuelles enregistrées.");
     } catch (cause) {
@@ -172,6 +212,7 @@ function PermissionsContent() {
     try {
       const { error: deleteError } = await db.from("onlyoffice_user_permissions").delete().eq("user_id", selectedUser);
       if (deleteError) throw deleteError;
+      setUserDraftOverride(null);
       await refresh();
       toast.success("Exceptions individuelles supprimées.");
     } catch (cause) {
@@ -181,21 +222,17 @@ function PermissionsContent() {
   };
 
   const updateRole = (key: PermissionKey, checked: boolean) => {
-    setRoleDraft((current) => {
-      const next = { ...current, [key]: checked };
-      if (key === "can_view" && !checked) next.can_edit = false;
-      if (key === "can_edit" && checked) next.can_view = true;
-      return next;
-    });
+    const next = { ...roleDraft, [key]: checked };
+    if (key === "can_view" && !checked) next.can_edit = false;
+    if (key === "can_edit" && checked) next.can_view = true;
+    setRoleDraftOverride({ role: selectedRole, values: next });
   };
 
   const updateUser = (key: PermissionKey, value: UserDraft[PermissionKey]) => {
-    setUserDraft((current) => {
-      const next = { ...current, [key]: value };
-      if (key === "can_view" && value === "deny") next.can_edit = "deny";
-      if (key === "can_edit" && value === "allow") next.can_view = "allow";
-      return next;
-    });
+    const next = { ...userDraft, [key]: value };
+    if (key === "can_view" && value === "deny") next.can_edit = "deny";
+    if (key === "can_edit" && value === "allow") next.can_view = "allow";
+    setUserDraftOverride({ userId: selectedUser, values: next });
   };
 
   return (
@@ -234,7 +271,7 @@ function PermissionsContent() {
         <TabsContent value="users">
           <Card><CardHeader><CardTitle className="flex items-center gap-2"><Users className="h-5 w-5" />Exceptions individuelles</CardTitle></CardHeader><CardContent className="space-y-4">
             {userRoles.length === 0 ? <div className="rounded-lg border border-dashed p-8 text-center"><Users className="mx-auto mb-3 h-8 w-8 text-slate-400" /><p className="font-medium">Aucun utilisateur avec un rôle enregistré</p><p className="mt-1 text-sm text-slate-500">Les comptes apparaîtront ici lorsqu'un rôle leur sera attribué dans user_roles. Aucun compte n'est créé depuis cette page.</p></div> : <>
-              <div className="max-w-xl space-y-2"><label className="text-sm font-medium">Utilisateur</label><Select value={selectedUser} onValueChange={setSelectedUser}><SelectTrigger><SelectValue placeholder="Choisir un utilisateur" /></SelectTrigger><SelectContent>{userRoles.map((item) => <SelectItem key={item.id} value={item.id}>{item.id} — {item.assignedRoles.map(roleLabel).join(", ")}</SelectItem>)}</SelectContent></Select></div>
+              <div className="max-w-xl space-y-2"><label className="text-sm font-medium">Utilisateur</label><Select value={selectedUser} onValueChange={setSelectedUser}><SelectTrigger><SelectValue placeholder="Choisir un utilisateur" /></SelectTrigger><SelectContent>{userRoles.map((item) => <SelectItem key={item.id} value={item.id}>{item.displayLabel} — {item.assignedRoles.map(roleLabel).join(", ")}</SelectItem>)}</SelectContent></Select></div>
               {selectedUserIsAdmin && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Cet utilisateur possède le rôle administrateur. L’API lui accorde systématiquement tous les droits ; les exceptions individuelles ne sont donc pas appliquées et sont désactivées ici.</div>}
               {selectedUser && <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b bg-slate-50 text-left"><th className="p-3">Droit</th><th className="p-3">Valeur individuelle</th></tr></thead><tbody>
                 {permissionFields.map(({ key, label }) => <tr key={key} className="border-b"><td className="p-3 font-medium">{label}</td><td className="p-3"><Select value={userDraft[key]} onValueChange={(value) => updateUser(key, value as UserDraft[PermissionKey])}><SelectTrigger className="max-w-xs" disabled={selectedUserIsAdmin}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="inherit">Hériter du rôle</SelectItem><SelectItem value="allow">Autoriser</SelectItem><SelectItem value="deny">Refuser</SelectItem></SelectContent></Select></td></tr>)}
@@ -256,6 +293,15 @@ function PermissionsContent() {
 
 export default function AdminOnlyOfficePermissions() {
   const { user } = useAdminAuth();
-  if (user?.role !== "admin") return <AdminAuthGuard><AdminLayout title="Permissions ONLYOFFICE"><AdminOnlyNotice /></AdminLayout></AdminAuthGuard>;
-  return <AdminAuthGuard><PermissionsContent /></AdminAuthGuard>;
+  return (
+    <AdminAuthGuard allowedRoles={["admin"]}>
+      {user?.role !== "admin" ? (
+        <AdminLayout title="Permissions ONLYOFFICE">
+          <AdminOnlyNotice />
+        </AdminLayout>
+      ) : (
+        <PermissionsContent />
+      )}
+    </AdminAuthGuard>
+  );
 }
