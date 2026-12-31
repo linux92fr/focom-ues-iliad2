@@ -19,7 +19,7 @@ const navItems = [
   { path: adminPath("/campagnes"),    label: "Campagnes & popups", icon: Megaphone, roles: ["admin"] },
   { path: adminPath("/ai"),            label: "Studio IA",        icon: Sparkles },
   { path: adminPath("/assistant-ia"),  label: "Assistant IA",     icon: Bot, roles: ["admin", "redacteur"] },
-  { path: adminPath("/documents"),    label: "Documents",       icon: FileText },
+  { path: adminPath("/documents"),    label: "Documents",       icon: FileText, exact: true },
   { path: adminPath("/documents/permissions-onlyoffice"), label: "Permissions ONLYOFFICE", icon: ShieldCheck, roles: ["admin"] },
   { path: adminPath("/codes-acces"),   label: "Codes d'accès",   icon: KeyRound, roles: ["admin"] },
   { path: adminPath("/adherents"),    label: "Adhérents",       icon: Users },
