@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import cors from "cors";
 import "dotenv/config";
 import express from "express";
+import { MemoryStore, rateLimit } from "express-rate-limit";
 import jwt from "jsonwebtoken";
 
 function resolvePort(rawValue, fallbackPort = 3001) {
@@ -93,11 +94,6 @@ const SOURCE_RATE_LIMIT_MAX = resolvePositiveInt(
   process.env.SOURCE_RATE_LIMIT_MAX,
   300,
   "SOURCE_RATE_LIMIT_MAX",
-);
-const RATE_LIMIT_MAX_ENTRIES = resolvePositiveInt(
-  process.env.RATE_LIMIT_MAX_ENTRIES,
-  10000,
-  "RATE_LIMIT_MAX_ENTRIES",
 );
 const PUBLIC_API_URL = requiredEnv("PUBLIC_API_URL").replace(/\/+$/, "");
 const ONLYOFFICE_URL = requiredEnv("ONLYOFFICE_URL").replace(/\/+$/, "");
@@ -584,69 +580,61 @@ function verifyCallbackToken(token) {
     : verified;
 }
 
-function createRateLimiter({
-  windowMs = 60000,
-  maxRequests = 10,
-  maxEntries = 10000,
-  now = () => Date.now(),
-} = {}) {
-  const buckets = new Map();
-  return (request, response, next) => {
-    const currentTime = now();
-    const clientIp = request.ip || request.socket?.remoteAddress || "unknown";
-    let entry = buckets.get(clientIp);
-    if (entry && entry.resetAt <= currentTime) {
-      buckets.delete(clientIp);
-      entry = undefined;
-    }
+const guestSessionRateLimitStore = new MemoryStore();
+const guestDocumentsRateLimitStore = new MemoryStore();
+const sourceRateLimitStore = new MemoryStore();
 
-    if (!entry) {
-      if (buckets.size >= maxEntries) {
-        for (const [key, value] of buckets) {
-          if (value.resetAt <= currentTime) {
-            buckets.delete(key);
-          }
-        }
-        if (buckets.size >= maxEntries) {
-          const oldestKey = buckets.keys().next().value;
-          if (oldestKey !== undefined) {
-            buckets.delete(oldestKey);
-          }
-        }
-      }
-      buckets.set(clientIp, { count: 1, resetAt: currentTime + windowMs });
-      next();
-      return;
-    }
-
-    if (entry.count >= maxRequests) {
-      const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetAt - currentTime) / 1000));
+function buildRouteRateLimiter({ windowMs, maxRequests, limitKey, store }) {
+  return rateLimit({
+    windowMs,
+    limit: (request) => {
+      const override = limitKey ? request.app?.locals?.[limitKey] : undefined;
+      return Number.isSafeInteger(override) && override > 0 ? override : maxRequests;
+    },
+    store,
+    standardHeaders: false,
+    legacyHeaders: false,
+    validate: {
+      // Express ignore deja X-Forwarded-For lorsque TRUST_PROXY=false ;
+      // desactiver uniquement cette alerte evite un ValidationError sans affaiblir req.ip.
+      xForwardedForHeader: false,
+    },
+    handler: (request, response, _next, options) => {
+      const resetTime = request.rateLimit?.resetTime;
+      const retryAfterSeconds = resetTime
+        ? Math.max(1, Math.ceil((resetTime.getTime() - Date.now()) / 1000))
+        : Math.max(1, Math.ceil(options.windowMs / 1000));
       response.setHeader("Retry-After", String(retryAfterSeconds));
       response.status(429).json({
         error: "Trop de tentatives. Merci de réessayer plus tard.",
       });
-      return;
-    }
-
-    entry.count += 1;
-    next();
-  };
+    },
+  });
 }
 
-const guestSessionRateLimiter = createRateLimiter({
+function resetRateLimiters() {
+  guestSessionRateLimitStore.resetAll();
+  guestDocumentsRateLimitStore.resetAll();
+  sourceRateLimitStore.resetAll();
+}
+
+const guestSessionRateLimiter = buildRouteRateLimiter({
   windowMs: GUEST_SESSION_RATE_LIMIT_WINDOW_MS,
   maxRequests: GUEST_SESSION_RATE_LIMIT_MAX,
-  maxEntries: RATE_LIMIT_MAX_ENTRIES,
+  limitKey: "guestSessionRateLimitMax",
+  store: guestSessionRateLimitStore,
 });
-const guestDocumentsRateLimiter = createRateLimiter({
+const guestDocumentsRateLimiter = buildRouteRateLimiter({
   windowMs: GUEST_DOCUMENTS_RATE_LIMIT_WINDOW_MS,
   maxRequests: GUEST_DOCUMENTS_RATE_LIMIT_MAX,
-  maxEntries: RATE_LIMIT_MAX_ENTRIES,
+  limitKey: "guestDocumentsRateLimitMax",
+  store: guestDocumentsRateLimitStore,
 });
-const sourceRateLimiter = createRateLimiter({
+const sourceRateLimiter = buildRouteRateLimiter({
   windowMs: SOURCE_RATE_LIMIT_WINDOW_MS,
   maxRequests: SOURCE_RATE_LIMIT_MAX,
-  maxEntries: RATE_LIMIT_MAX_ENTRIES,
+  limitKey: "sourceRateLimitMax",
+  store: sourceRateLimitStore,
 });
 
 const app = express();
@@ -686,8 +674,7 @@ app.get("/api/onlyoffice/health", async (_request, response) => {
 
 app.post(
   "/api/onlyoffice/guest-session",
-  (request, response, next) =>
-    (app.locals.guestSessionRateLimiter ?? guestSessionRateLimiter)(request, response, next),
+  guestSessionRateLimiter,
   async (request, response, next) => {
     try {
       const code = String(request.body?.code ?? "").trim().toUpperCase();
@@ -756,8 +743,7 @@ app.post(
 
 app.get(
   "/api/onlyoffice/guest-documents",
-  (request, response, next) =>
-    (app.locals.guestDocumentsRateLimiter ?? guestDocumentsRateLimiter)(request, response, next),
+  guestDocumentsRateLimiter,
   async (request, response, next) => {
   try {
     const token = bearerToken(request);
@@ -865,8 +851,7 @@ app.post("/api/onlyoffice/config", async (request, response, next) => {
 
 app.get(
   "/api/onlyoffice/source",
-  (request, response, next) =>
-    (app.locals.sourceRateLimiter ?? sourceRateLimiter)(request, response, next),
+  sourceRateLimiter,
   async (request, response, next) => {
   try {
     const requireDsJwt =
@@ -1429,7 +1414,6 @@ if (isMainModule) {
 export {
   app,
   computeContentSha256,
-  createRateLimiter,
   documentVersionKey,
   downloadCallbackDocument,
   enqueueDocumentCallback,
@@ -1443,6 +1427,7 @@ export {
   parseCallbackDownloadUrl,
   parseInternalHosts,
   recordCallbackSuccess,
+  resetRateLimiters,
   resolveAndValidateCallbackTarget,
   resolvePort,
   resolveTimeoutMs,

@@ -346,7 +346,6 @@ const mockDocsHttpsPort = mockDocsHttpsServer.address().port;
 const {
   app,
   computeContentSha256,
-  createRateLimiter,
   downloadCallbackDocument,
   enqueueDocumentCallback,
   getCallbackCacheKey,
@@ -358,6 +357,7 @@ const {
   parseCallbackDownloadUrl,
   parseInternalHosts,
   recordCallbackSuccess,
+  resetRateLimiters,
   resolveAndValidateCallbackTarget,
   resolvePort,
   resolveTimeoutMs,
@@ -532,7 +532,7 @@ test("permissions: multi-role union, admin priority over restrictive override, i
 });
 
 test("guests: strict read-only, isolation, revocation, atomic full_name binding and rate limiting", async () => {
-  app.locals.guestSessionRateLimiter = createRateLimiter({ windowMs: 60000, maxRequests: 10 });
+  resetRateLimiters();
   try {
     const sessionRes = await realFetch(`${baseUrl}/api/onlyoffice/guest-session`, {
       method: "POST",
@@ -623,8 +623,28 @@ test("guests: strict read-only, isolation, revocation, atomic full_name binding 
       body: JSON.stringify({ code: "RACE123", name: "Second" }),
     });
     assert.equal(raceRes.status, 409);
+
+    // Remaining requests up to 10 succeed, 11th returns 429 + Retry-After on /guest-session
+    for (let i = 0; i < 7; i += 1) {
+      const okRes = await realFetch(`${baseUrl}/api/onlyoffice/guest-session`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "https://focomues-iliad.fr" },
+        body: JSON.stringify({ code: "VALID123", name: "Invité Test" }),
+      });
+      assert.equal(okRes.status, 200);
+    }
+    const blockedRes = await realFetch(`${baseUrl}/api/onlyoffice/guest-session`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: "https://focomues-iliad.fr" },
+      body: JSON.stringify({ code: "VALID123", name: "Invité Test" }),
+    });
+    assert.equal(blockedRes.status, 429);
+    assert.ok(Number(blockedRes.headers.get("retry-after")) >= 1);
+    assert.deepEqual(await blockedRes.json(), {
+      error: "Trop de tentatives. Merci de réessayer plus tard.",
+    });
   } finally {
-    delete app.locals.guestSessionRateLimiter;
+    resetRateLimiters();
     anonCodeBoundName = null;
   }
 });
@@ -879,14 +899,15 @@ test("adversarial security: expired/tampered/mismatched tokens, DS JWT without u
   assert.deepEqual(await noKeyCbRes.json(), { error: 1 });
 });
 
-test("rate limiting on /guest-documents and /source: normal requests, 429 + Retry-After, client isolation, concurrent /source, and invalid token rejection", async () => {
+test("rate limiting on /guest-documents and /source: normal requests, 429 + Retry-After, client isolation, TRUST_PROXY behavior, concurrent /source, and invalid token rejection", async () => {
   const prevTrustProxy = app.get("trust proxy");
-  app.set("trust proxy", 1);
-  app.locals.guestDocumentsRateLimiter = createRateLimiter({ windowMs: 60000, maxRequests: 2 });
-  app.locals.sourceRateLimiter = createRateLimiter({ windowMs: 60000, maxRequests: 5 });
+  resetRateLimiters();
+  app.locals.guestDocumentsRateLimitMax = 2;
+  app.locals.sourceRateLimitMax = 5;
 
   try {
-    // 1. /guest-documents: 2 normal requests allowed, 3rd returns 429 + Retry-After
+    // 1. With TRUST_PROXY=false, X-Forwarded-For is ignored (all requests share 127.0.0.1)
+    app.set("trust proxy", false);
     const sessionRes = await realFetch(`${baseUrl}/api/onlyoffice/guest-session`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -894,6 +915,23 @@ test("rate limiting on /guest-documents and /source: normal requests, 429 + Retr
     });
     assert.equal(sessionRes.status, 200);
     const { token: guestToken } = await sessionRes.json();
+
+    const tpFalse1 = await realFetch(`${baseUrl}/api/onlyoffice/guest-documents`, {
+      headers: { authorization: `Bearer ${guestToken}`, "x-forwarded-for": "198.51.100.1" },
+    });
+    const tpFalse2 = await realFetch(`${baseUrl}/api/onlyoffice/guest-documents`, {
+      headers: { authorization: `Bearer ${guestToken}`, "x-forwarded-for": "198.51.100.2" },
+    });
+    const tpFalse3 = await realFetch(`${baseUrl}/api/onlyoffice/guest-documents`, {
+      headers: { authorization: `Bearer ${guestToken}`, "x-forwarded-for": "198.51.100.3" },
+    });
+    assert.equal(tpFalse1.status, 200);
+    assert.equal(tpFalse2.status, 200);
+    assert.equal(tpFalse3.status, 429);
+
+    // 2. With TRUST_PROXY=1, X-Forwarded-For separates distinct client IPs
+    resetRateLimiters();
+    app.set("trust proxy", 1);
 
     const g1 = await realFetch(`${baseUrl}/api/onlyoffice/guest-documents`, {
       headers: { authorization: `Bearer ${guestToken}`, "x-forwarded-for": "198.51.100.10" },
@@ -916,7 +954,7 @@ test("rate limiting on /guest-documents and /source: normal requests, 429 + Retr
     });
     assert.equal(gOtherClient.status, 200);
 
-    // 2. /source: 5 concurrent document openings allowed, 6th returns 429 + Retry-After
+    // 3. /source: 5 concurrent document openings allowed, 6th returns 429 + Retry-After
     const cfgRes = await realFetch(`${baseUrl}/api/onlyoffice/config`, {
       method: "POST",
       headers: { authorization: "Bearer supabase-user-token", "content-type": "application/json" },
@@ -953,8 +991,9 @@ test("rate limiting on /guest-documents and /source: normal requests, 429 + Retr
     assert.equal(sInvalid.status, 401);
   } finally {
     app.set("trust proxy", prevTrustProxy);
-    delete app.locals.guestDocumentsRateLimiter;
-    delete app.locals.sourceRateLimiter;
+    delete app.locals.guestDocumentsRateLimitMax;
+    delete app.locals.sourceRateLimitMax;
+    resetRateLimiters();
   }
 });
 
