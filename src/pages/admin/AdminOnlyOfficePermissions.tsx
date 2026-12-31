@@ -219,12 +219,13 @@ function PermissionsContent() {
         <TabsContent value="roles">
           <Card><CardHeader><CardTitle>Permissions par rôle</CardTitle></CardHeader><CardContent className="space-y-4">
             <div className="max-w-sm space-y-2"><label className="text-sm font-medium">Rôle à configurer</label><Select value={selectedRole} onValueChange={setSelectedRole}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{roles.map((role) => <SelectItem key={role.id} value={role.id}>{role.label}</SelectItem>)}</SelectContent></Select></div>
+            {selectedRole === "admin" && <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Le rôle administrateur dispose de tous les droits par priorité dans l’API ONLYOFFICE. Les valeurs de cette table ne sont donc pas appliquées pour ce rôle et ne peuvent pas être modifiées ici.</div>}
             {isLoading ? <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin" /></div> : (
               <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b bg-slate-50 text-left"><th className="p-3">Droit</th><th className="p-3">Description</th><th className="p-3 text-center">Autorisé</th></tr></thead><tbody>
-                {permissionFields.map(({ key, label, help }) => <tr key={key} className="border-b"><td className="p-3 font-medium">{label}</td><td className="p-3 text-slate-500">{help}</td><td className="p-3 text-center"><input type="checkbox" className="h-4 w-4 accent-red-600" checked={roleDraft[key]} onChange={(event) => updateRole(key, event.target.checked)} aria-label={label} /></td></tr>)}
+                {permissionFields.map(({ key, label, help }) => <tr key={key} className="border-b"><td className="p-3 font-medium">{label}</td><td className="p-3 text-slate-500">{help}</td><td className="p-3 text-center"><input type="checkbox" className="h-4 w-4 accent-red-600" checked={selectedRole === "admin" ? true : roleDraft[key]} disabled={selectedRole === "admin"} onChange={(event) => updateRole(key, event.target.checked)} aria-label={label} /></td></tr>)}
               </tbody></table></div>
             )}
-            <div className="flex justify-end"><Button onClick={saveRole} disabled={saving || isLoading}><Save className="mr-2 h-4 w-4" />Enregistrer ce rôle</Button></div>
+            <div className="flex justify-end"><Button onClick={saveRole} disabled={saving || isLoading || selectedRole === "admin"}><Save className="mr-2 h-4 w-4" />Enregistrer ce rôle</Button></div>
           </CardContent></Card>
         </TabsContent>
 
