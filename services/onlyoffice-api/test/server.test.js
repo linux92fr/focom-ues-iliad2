@@ -362,6 +362,8 @@ const {
   resolvePort,
   resolveTimeoutMs,
   resolveTrustProxy,
+  serviceRoleHeaders,
+  supabaseHeaders,
 } = await import(`../src/server.js?test=${Date.now()}`);
 
 function makePinnedLocalOptions({ port = mockDocsHttpsPort, protocol = "https:", extra = {} } = {}) {
@@ -994,6 +996,208 @@ test("rate limiting on /guest-documents and /source: normal requests, 429 + Retr
     delete app.locals.guestDocumentsRateLimitMax;
     delete app.locals.sourceRateLimitMax;
     resetRateLimiters();
+  }
+});
+
+test("serviceRoleHeaders and supabaseHeaders handle legacy JWT, sb_secret_, extra headers, and user auth", () => {
+  const legacyHeaders = serviceRoleHeaders({}, "eyJhbGciOiJIUzI1NiJ9.payload.sig");
+  assert.equal(legacyHeaders.apikey, "eyJhbGciOiJIUzI1NiJ9.payload.sig");
+  assert.equal(legacyHeaders.authorization, "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig");
+
+  const secretHeaders = serviceRoleHeaders({}, "sb_secret_test_key_123");
+  assert.equal(secretHeaders.apikey, "sb_secret_test_key_123");
+  assert.equal("authorization" in secretHeaders, false);
+
+  const mergedSecretHeaders = serviceRoleHeaders(
+    {
+      "content-type": "application/json",
+      "x-upsert": "true",
+      prefer: "return=minimal",
+      apikey: "should-not-overwrite",
+    },
+    "sb_secret_test_key_123",
+  );
+  assert.equal(mergedSecretHeaders.apikey, "sb_secret_test_key_123");
+  assert.equal("authorization" in mergedSecretHeaders, false);
+  assert.equal(mergedSecretHeaders["content-type"], "application/json");
+  assert.equal(mergedSecretHeaders["x-upsert"], "true");
+  assert.equal(mergedSecretHeaders.prefer, "return=minimal");
+
+  const userHeaders = supabaseHeaders("user-session-jwt", { "content-type": "application/json" });
+  assert.equal(userHeaders.apikey, process.env.SUPABASE_ANON_KEY);
+  assert.equal(userHeaders.authorization, "Bearer user-session-jwt");
+  assert.equal(userHeaders["content-type"], "application/json");
+});
+
+test("all nine service_role calls and user auth calls use sb_secret_ and sb_publishable_ headers correctly", async () => {
+  const prevAnon = process.env.SUPABASE_ANON_KEY;
+  const prevService = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const prevFetch = globalThis.fetch;
+  const recordedSupabaseCalls = [];
+  let sbServer;
+
+  try {
+    process.env.SUPABASE_ANON_KEY = "sb_publishable_test_key";
+    process.env.SUPABASE_SERVICE_ROLE_KEY = "sb_secret_test_key";
+
+    const { app: sbApp, resetRateLimiters: sbResetRateLimiters } = await import(
+      `../src/server.js?sbkeys=${Date.now()}`
+    );
+    sbResetRateLimiters();
+    sbApp.locals.callbackDownloadOptions = makePinnedLocalOptions();
+
+    sbServer = http.createServer(sbApp);
+    await new Promise((resolve) => sbServer.listen(0, "127.0.0.1", resolve));
+    const sbBaseUrl = `http://127.0.0.1:${sbServer.address().port}`;
+
+    let boundGuestName = null;
+    globalThis.fetch = async (input, init = {}) => {
+      const url = typeof input === "string" ? input : input.url;
+      if (url.startsWith(process.env.SUPABASE_URL)) {
+        const headers = Object.fromEntries(new Headers(init.headers || {}).entries());
+        recordedSupabaseCalls.push({
+          method: (init.method || "GET").toUpperCase(),
+          url,
+          headers,
+        });
+
+        if (url.includes("/auth/v1/user")) {
+          return jsonResponse({ id: "user-123", email: "user@example.com" });
+        }
+        if (url.includes("/rest/v1/onlyoffice_role_permissions")) {
+          return jsonResponse([
+            { role: "admin", can_view: true, can_edit: true, can_download: true, can_print: true, can_comment: true, can_review: true },
+          ]);
+        }
+        if (url.includes("/rest/v1/onlyoffice_user_permissions")) {
+          return jsonResponse([]);
+        }
+        if (url.includes("/rest/v1/user_roles")) {
+          return jsonResponse([{ role: "admin" }]);
+        }
+        if (url.includes("/rest/v1/document_access_codes") && (init.method || "GET").toUpperCase() === "GET") {
+          return jsonResponse([{ id: guestCodeAnonId, code: "GUESTSBSEC123", full_name: boundGuestName, revoked_at: null }]);
+        }
+        if (url.includes("/rest/v1/document_access_codes") && (init.method || "GET").toUpperCase() === "PATCH") {
+          if (url.includes("full_name=is.null")) {
+            boundGuestName = "Invite Test";
+            return jsonResponse([{ id: guestCodeAnonId, full_name: boundGuestName }]);
+          }
+          return new Response(null, { status: 204 });
+        }
+        if (url.includes("/rest/v1/document_access_code_documents")) {
+          return jsonResponse([{ document_id: documentRow.id }]);
+        }
+        if (url.includes("/rest/v1/documents") && (init.method || "GET").toUpperCase() === "GET") {
+          return jsonResponse([documentRow]);
+        }
+        if (url.includes("/rest/v1/documents") && (init.method || "GET").toUpperCase() === "PATCH") {
+          return new Response(null, { status: 204 });
+        }
+        if (url.includes("/storage/v1/object/sign/")) {
+          return jsonResponse({ signedURL: "/object/sign/documents/public/document.docx?token=signed-1" });
+        }
+        if (url.includes("/storage/v1/object/documents/")) {
+          return jsonResponse({ Key: "documents/public/document.docx" });
+        }
+      }
+      return prevFetch(input, init);
+    };
+
+    const gsRes = await realFetch(`${sbBaseUrl}/api/onlyoffice/guest-session`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: "GUESTSBSEC123", name: "Invite Test" }),
+    });
+    assert.equal(gsRes.status, 200);
+    const { token: guestToken } = await gsRes.json();
+
+    const gdRes = await realFetch(`${sbBaseUrl}/api/onlyoffice/guest-documents`, {
+      headers: { authorization: `Bearer ${guestToken}` },
+    });
+    assert.equal(gdRes.status, 200);
+
+    const gCfgRes = await realFetch(`${sbBaseUrl}/api/onlyoffice/config`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${guestToken}` },
+      body: JSON.stringify({ documentId: documentRow.id, mode: "view" }),
+    });
+    assert.equal(gCfgRes.status, 200);
+
+    const uCfgRes = await realFetch(`${sbBaseUrl}/api/onlyoffice/config`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer user-jwt-123" },
+      body: JSON.stringify({ documentId: documentRow.id, mode: "edit" }),
+    });
+    assert.equal(uCfgRes.status, 200);
+    const { config: userConfig } = await uCfgRes.json();
+
+    const srcToken = new URL(userConfig.document.url).searchParams.get("token");
+    const dsJwt = jwt.sign(
+      { payload: { url: userConfig.document.url } },
+      process.env.ONLYOFFICE_JWT_SECRET,
+      { algorithm: "HS256", expiresIn: "5m" },
+    );
+    const srcRes = await realFetch(
+      `${sbBaseUrl}/api/onlyoffice/source?token=${encodeURIComponent(srcToken)}`,
+      { headers: { authorization: `Bearer ${dsJwt}` } },
+    );
+    assert.equal(srcRes.status, 200);
+
+    const cbJwt = jwt.sign(
+      {
+        key: userConfig.document.key,
+        status: 2,
+        url: "https://docs.test/cache/concurrent-a.docx",
+        users: ["user-123"],
+      },
+      process.env.ONLYOFFICE_JWT_SECRET,
+      { algorithm: "HS256", expiresIn: "5m" },
+    );
+    const cbRes = await realFetch(
+      `${sbBaseUrl}/api/onlyoffice/callback?documentId=${encodeURIComponent(documentRow.id)}`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: cbJwt }),
+      },
+    );
+    assert.equal(cbRes.status, 200);
+    assert.deepEqual(await cbRes.json(), { error: 0 });
+
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    const userCalls = recordedSupabaseCalls.filter(
+      (c) =>
+        c.url.includes("/auth/v1/user") ||
+        (c.url.includes("/rest/v1/documents?id=eq.") && c.headers.authorization === "Bearer user-jwt-123"),
+    );
+    assert.ok(userCalls.length >= 2);
+    for (const c of userCalls) {
+      assert.equal(c.headers.apikey, "sb_publishable_test_key");
+      assert.equal(c.headers.authorization, "Bearer user-jwt-123");
+    }
+
+    const serviceCalls = recordedSupabaseCalls.filter((c) => c.headers.apikey === "sb_secret_test_key");
+    assert.ok(serviceCalls.length >= 9, `Expected >= 9 service_role calls, got ${serviceCalls.length}`);
+    for (const c of serviceCalls) {
+      assert.equal("authorization" in c.headers, false, `Unexpected Authorization header on ${c.method} ${c.url}`);
+    }
+    assert.ok(serviceCalls.some((c) => c.method === "GET" && c.url.includes("/rest/v1/document_access_codes")));
+    assert.ok(serviceCalls.some((c) => c.method === "PATCH" && c.url.includes("full_name=is.null")));
+    assert.ok(serviceCalls.some((c) => c.method === "PATCH" && c.url.includes("/rest/v1/document_access_codes?id=eq.") && !c.url.includes("full_name=is.null")));
+    assert.ok(serviceCalls.some((c) => c.method === "GET" && c.url.includes("/rest/v1/documents?id=in.")));
+    assert.ok(serviceCalls.some((c) => c.method === "GET" && c.url.includes("/rest/v1/documents?id=eq.")));
+    assert.ok(serviceCalls.some((c) => c.method === "POST" && c.url.includes("/storage/v1/object/sign/")));
+    assert.ok(serviceCalls.some((c) => c.method === "POST" && c.url.includes("/storage/v1/object/documents/")));
+    assert.ok(serviceCalls.some((c) => c.method === "PATCH" && c.url.includes("/rest/v1/documents?id=eq.")));
+  } finally {
+    globalThis.fetch = prevFetch;
+    process.env.SUPABASE_ANON_KEY = prevAnon;
+    process.env.SUPABASE_SERVICE_ROLE_KEY = prevService;
+    if (sbServer) {
+      await new Promise((resolve) => sbServer.close(resolve));
+    }
   }
 });
 

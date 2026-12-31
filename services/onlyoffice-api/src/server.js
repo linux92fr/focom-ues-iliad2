@@ -303,12 +303,20 @@ function supabaseHeaders(token, extra = {}) {
   };
 }
 
+function serviceRoleHeaders(extra = {}, serviceRoleKey = SUPABASE_SERVICE_ROLE_KEY) {
+  const headers = {
+    ...extra,
+    apikey: serviceRoleKey,
+  };
+  if (!serviceRoleKey.startsWith("sb_secret_")) {
+    headers.authorization = `Bearer ${serviceRoleKey}`;
+  }
+  return headers;
+}
+
 async function serviceRoleRows(table, query) {
   const response = await fetch(`${SUPABASE_URL}/rest/v1/${table}?${query}`, {
-    headers: {
-      apikey: SUPABASE_SERVICE_ROLE_KEY,
-      authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-    },
+    headers: serviceRoleHeaders(),
     signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
   });
   if (!response.ok) throw new HttpError(503, "Impossible de charger les autorisations ONLYOFFICE.");
@@ -435,10 +443,7 @@ async function loadGuestAuthorizedDocuments(codeId) {
   const response = await fetch(
     `${SUPABASE_URL}/rest/v1/documents?id=in.(${docIds.map(encodeURIComponent).join(",")})&is_archived=eq.false&storage_provider=eq.supabase&select=id,title,description,file_name,file_size,file_type,storage_provider,created_at,document_categories(name)&order=created_at.desc`,
     {
-      headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-      },
+      headers: serviceRoleHeaders(),
       signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
     },
   );
@@ -470,10 +475,7 @@ async function loadGuestDocument(documentId, codeId) {
   const response = await fetch(
     `${SUPABASE_URL}/rest/v1/documents?id=eq.${encodeURIComponent(documentId)}&is_archived=eq.false&storage_provider=eq.supabase&select=id,file_name,file_path,file_type,file_size,storage_provider,storage_bucket,updated_at`,
     {
-      headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-      },
+      headers: serviceRoleHeaders(),
       signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
     },
   );
@@ -508,11 +510,9 @@ async function createSignedSourceUrl(filePath, bucket = DOCUMENTS_BUCKET, expire
     `${SUPABASE_URL}/storage/v1/object/sign/${encodeURIComponent(targetBucket)}/${encodeStoragePath(filePath)}`,
     {
       method: "POST",
-      headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      headers: serviceRoleHeaders({
         "content-type": "application/json",
-      },
+      }),
       body: JSON.stringify({ expiresIn }),
       signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
     },
@@ -528,12 +528,10 @@ async function saveDocumentToSupabase(document, bytes, contentType) {
     `${SUPABASE_URL}/storage/v1/object/${encodeURIComponent(targetBucket)}/${encodeStoragePath(document.file_path)}`,
     {
       method: "POST",
-      headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      headers: serviceRoleHeaders({
         "content-type": contentType,
         "x-upsert": "true",
-      },
+      }),
       body: bytes,
       signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
     },
@@ -544,12 +542,10 @@ async function saveDocumentToSupabase(document, bytes, contentType) {
     `${SUPABASE_URL}/rest/v1/documents?id=eq.${encodeURIComponent(document.id)}`,
     {
       method: "PATCH",
-      headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+      headers: serviceRoleHeaders({
         "content-type": "application/json",
         prefer: "return=minimal",
-      },
+      }),
       body: JSON.stringify({
         file_size: bytes.byteLength,
         updated_at: new Date().toISOString(),
@@ -700,12 +696,10 @@ app.post(
           `${SUPABASE_URL}/rest/v1/document_access_codes?id=eq.${encodeURIComponent(invite.id)}&full_name=is.null`,
           {
             method: "PATCH",
-            headers: {
-              apikey: SUPABASE_SERVICE_ROLE_KEY,
-              authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+            headers: serviceRoleHeaders({
               "content-type": "application/json",
               prefer: "return=representation",
-            },
+            }),
             body: JSON.stringify({ full_name: name }),
             signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
           },
@@ -719,12 +713,10 @@ app.post(
 
       void fetch(`${SUPABASE_URL}/rest/v1/document_access_codes?id=eq.${encodeURIComponent(invite.id)}`, {
         method: "PATCH",
-        headers: {
-          apikey: SUPABASE_SERVICE_ROLE_KEY,
-          authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        headers: serviceRoleHeaders({
           "content-type": "application/json",
           prefer: "return=minimal",
-        },
+        }),
         body: JSON.stringify({ last_used_at: new Date().toISOString() }),
         signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
       }).catch((error) => {
@@ -982,10 +974,7 @@ async function loadDocumentWithServiceRole(documentId) {
   const response = await fetch(
     `${SUPABASE_URL}/rest/v1/documents?id=eq.${encodeURIComponent(documentId)}&select=id,file_name,file_path,file_type,file_size,storage_provider,storage_bucket,is_archived,updated_at`,
     {
-      headers: {
-        apikey: SUPABASE_SERVICE_ROLE_KEY,
-        authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
-      },
+      headers: serviceRoleHeaders(),
       signal: AbortSignal.timeout(SUPABASE_TIMEOUT_MS),
     },
   );
@@ -1432,7 +1421,9 @@ export {
   resolvePort,
   resolveTimeoutMs,
   resolveTrustProxy,
+  serviceRoleHeaders,
   signSourceToken,
+  supabaseHeaders,
   verifyCallbackToken,
   verifyDocumentServerSourceAuth,
   verifySourceToken,
