@@ -67,6 +67,7 @@ const AdminAutorisations = lazy(() => import("./pages/admin/AdminAutorisations")
 const AdminSmartUsers = lazy(() => import("./pages/admin/AdminSmartUsers"));
 const AdminActualites = lazy(() => import("./pages/admin/AdminActualites"));
 const AdminDocuments = lazy(() => import("./pages/admin/AdminDocuments"));
+const AdminOnlyOfficePermissions = lazy(() => import("./pages/admin/AdminOnlyOfficePermissions"));
 const AdminAdherents = lazy(() => import("./pages/admin/AdminAdherents"));
 const AdminParametres = lazy(() => import("./pages/admin/AdminParametres"));
 const AdminBilan = lazy(() => import("./pages/admin/AdminBilan"));
@@ -179,6 +180,7 @@ function App() {
                     <Route path={`/${ADMIN_BASE}/actualites/nouveau`} element={<NouvelArticle />} />
                     <Route path={`/${ADMIN_BASE}/actualites/:id/editer`} element={<EditArticle />} />
                     <Route path={`/${ADMIN_BASE}/documents`} element={<AdminDocuments />} />
+                    <Route path={`/${ADMIN_BASE}/documents/permissions-onlyoffice`} element={<AdminOnlyOfficePermissions />} />
                     <Route path={`/${ADMIN_BASE}/codes-acces`} element={<AdminAccessCodes />} />
                     <Route path={`/${ADMIN_BASE}/adherents`} element={<AdminAdherents />} />
                     <Route path={`/${ADMIN_BASE}/parametres`} element={<AdminParametres />} />

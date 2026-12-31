@@ -48,11 +48,14 @@ async function fetchUserRole(userId: string): Promise<string | null> {
         .from("user_roles")
         .select("role")
         .eq("user_id", userId)
-        .limit(1)
         .then((result) => result),
     );
     if (error || !data || data.length === 0) return null;
-    return data[0].role as string;
+
+    // Un utilisateur peut avoir plusieurs rôles. On applique un ordre stable
+    // et on donne toujours priorité à admin pour les contrôles d'accès.
+    const assignedRoles = data.map((row) => String(row.role));
+    return ADMIN_ROLES.find((role) => assignedRoles.includes(role)) ?? null;
   } catch {
     return null;
   }
