@@ -452,9 +452,14 @@ test("proxy security: /config never exposes Supabase signed URLs and /source blo
     process.env.ONLYOFFICE_JWT_SECRET,
     { algorithm: "HS256", expiresIn: "-1s" },
   );
+  const dsJwtExpired = jwt.sign(
+    { payload: { url: `${process.env.PUBLIC_API_URL}/api/onlyoffice/source?token=${encodeURIComponent(expiredSourceToken)}` } },
+    process.env.ONLYOFFICE_JWT_SECRET,
+    { algorithm: "HS256", expiresIn: "5m" },
+  );
   const expiredSourceRes = await realFetch(
     `${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(expiredSourceToken)}`,
-    { headers: { authorization: `Bearer ${dsJwt}` } },
+    { headers: { authorization: `Bearer ${dsJwtExpired}` } },
   );
   assert.equal(expiredSourceRes.status, 401);
 
@@ -740,6 +745,138 @@ test("config validation, security headers, archived/non-supabase rejection and A
   assert.equal(archivedRes.headers.get("cache-control"), "no-store");
   assert.equal(archivedRes.headers.get("x-content-type-options"), "nosniff");
   assert.ok(fetchSignals.every((s) => s.hasAbortSignal === true));
+});
+
+test("adversarial security: expired/tampered/mismatched tokens, DS JWT without url, wrong headers, revoked user, concurrent /source, and unsigned callback key", async () => {
+  const cfgRes = await realFetch(`${baseUrl}/api/onlyoffice/config`, {
+    method: "POST",
+    headers: { authorization: "Bearer supabase-user-token", "content-type": "application/json" },
+    body: JSON.stringify({ documentId: documentRow.id, mode: "view" }),
+  });
+  assert.equal(cfgRes.status, 200);
+  const { config } = await cfgRes.json();
+  const sourceUrl = new URL(config.document.url);
+  const validSourceToken = sourceUrl.searchParams.get("token");
+  const dsJwtForDoc = jwt.sign({ payload: { url: config.document.url } }, process.env.ONLYOFFICE_JWT_SECRET, { algorithm: "HS256", expiresIn: "5m" });
+
+  // 1. Expired sourceToken
+  const expiredSourceToken = jwt.sign(
+    { kind: "source", documentId: documentRow.id, key: config.document.key, jti: "exp-1" },
+    process.env.ONLYOFFICE_JWT_SECRET,
+    { algorithm: "HS256", expiresIn: -10 },
+  );
+  const dsJwtExpired = jwt.sign(
+    { payload: { url: `${process.env.PUBLIC_API_URL}/api/onlyoffice/source?token=${encodeURIComponent(expiredSourceToken)}` } },
+    process.env.ONLYOFFICE_JWT_SECRET,
+    { algorithm: "HS256", expiresIn: "5m" },
+  );
+  const expiredRes = await realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(expiredSourceToken)}`, {
+    headers: { authorization: `Bearer ${dsJwtExpired}` },
+  });
+  assert.equal(expiredRes.status, 401);
+
+  // 2. Tampered sourceToken signature
+  const tamperedSourceToken = `${validSourceToken.slice(0, -4)}XXXX`;
+  const dsJwtTampered = jwt.sign(
+    { payload: { url: `${process.env.PUBLIC_API_URL}/api/onlyoffice/source?token=${encodeURIComponent(tamperedSourceToken)}` } },
+    process.env.ONLYOFFICE_JWT_SECRET,
+    { algorithm: "HS256", expiresIn: "5m" },
+  );
+  const tamperedRes = await realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(tamperedSourceToken)}`, {
+    headers: { authorization: `Bearer ${dsJwtTampered}` },
+  });
+  assert.equal(tamperedRes.status, 401);
+
+  // 3. Replayed DS JWT from another token/document
+  const otherSourceToken = jwt.sign(
+    { kind: "source", documentId: internalDocumentRow.id, key: "doc-other-key", jti: "other-1" },
+    process.env.ONLYOFFICE_JWT_SECRET,
+    { algorithm: "HS256", expiresIn: 120 },
+  );
+  const mismatchRes = await realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(otherSourceToken)}`, {
+    headers: { authorization: `Bearer ${dsJwtForDoc}` },
+  });
+  assert.equal(mismatchRes.status, 403);
+
+  // 4. DS JWT without payload.url (e.g., callback status:1 token replay)
+  const noUrlDsJwt = jwt.sign({ key: config.document.key, status: 1 }, process.env.ONLYOFFICE_JWT_SECRET, { algorithm: "HS256", expiresIn: "5m" });
+  const noUrlRes = await realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(validSourceToken)}`, {
+    headers: { authorization: `Bearer ${noUrlDsJwt}` },
+  });
+  assert.equal(noUrlRes.status, 403);
+
+  // 5. Wrong Authorization header format
+  const badHeaderRes = await realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(validSourceToken)}`, {
+    headers: { authorization: `Basic ${dsJwtForDoc}` },
+  });
+  assert.equal(badHeaderRes.status, 401);
+
+  // 6. Revoked/invalid Supabase user rejected on /config
+  const revokedUserRes = await realFetch(`${baseUrl}/api/onlyoffice/config`, {
+    method: "POST",
+    headers: { authorization: "Bearer revoked-user-token", "content-type": "application/json" },
+    body: JSON.stringify({ documentId: documentRow.id, mode: "view" }),
+  });
+  assert.equal(revokedUserRes.status, 401);
+
+  // 7. Archived document rejected on /source
+  const archivedSourceToken = jwt.sign(
+    { kind: "source", documentId: archivedDocumentId, key: "doc-archived-key", jti: "arch-1" },
+    process.env.ONLYOFFICE_JWT_SECRET,
+    { algorithm: "HS256", expiresIn: 120 },
+  );
+  const dsJwtArchived = jwt.sign(
+    { payload: { url: `${process.env.PUBLIC_API_URL}/api/onlyoffice/source?token=${encodeURIComponent(archivedSourceToken)}` } },
+    process.env.ONLYOFFICE_JWT_SECRET,
+    { algorithm: "HS256", expiresIn: "5m" },
+  );
+  const archivedSourceRes = await realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(archivedSourceToken)}`, {
+    headers: { authorization: `Bearer ${dsJwtArchived}` },
+  });
+  assert.equal(archivedSourceRes.status, 409);
+
+  // 8. Stale version key rejected on /source
+  const staleSourceToken = jwt.sign(
+    { kind: "source", documentId: documentRow.id, key: `doc-${documentRow.id}-stale`, jti: "stale-1" },
+    process.env.ONLYOFFICE_JWT_SECRET,
+    { algorithm: "HS256", expiresIn: 120 },
+  );
+  const dsJwtStale = jwt.sign(
+    { payload: { url: `${process.env.PUBLIC_API_URL}/api/onlyoffice/source?token=${encodeURIComponent(staleSourceToken)}` } },
+    process.env.ONLYOFFICE_JWT_SECRET,
+    { algorithm: "HS256", expiresIn: "5m" },
+  );
+  const staleRes = await realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(staleSourceToken)}`, {
+    headers: { authorization: `Bearer ${dsJwtStale}` },
+  });
+  assert.equal(staleRes.status, 409);
+
+  // 9. Concurrent /source downloads succeed cleanly
+  const concurrent = await Promise.all([
+    realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(validSourceToken)}`, {
+      headers: { authorization: `Bearer ${dsJwtForDoc}` },
+    }),
+    realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(validSourceToken)}`, {
+      headers: { authorization: `Bearer ${dsJwtForDoc}` },
+    }),
+    realFetch(`${baseUrl}/api/onlyoffice/source?token=${encodeURIComponent(validSourceToken)}`, {
+      headers: { authorization: `Bearer ${dsJwtForDoc}` },
+    }),
+  ]);
+  for (const res of concurrent) {
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), "SOURCE-DOCX-BYTES");
+  }
+
+  // 10. Callback without key inside signed JWT rejects even if body.key is provided
+  const noKeyCbToken = jwt.sign({ status: 2, url: "https://docs.test/cache/document.docx" }, process.env.ONLYOFFICE_JWT_SECRET, { algorithm: "HS256", expiresIn: "1h" });
+  const noKeyCbRes = await realFetch(`${baseUrl}/api/onlyoffice/callback`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key: `doc-${documentRow.id}-v1`, token: noKeyCbToken }),
+  });
+  assert.equal(noKeyCbRes.status, 400);
+  assert.deepEqual(await noKeyCbRes.json(), { error: 1 });
 });
 
 test.after(() => {

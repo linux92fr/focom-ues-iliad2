@@ -205,16 +205,23 @@ function verifyDocumentServerSourceAuth(request) {
   if (payload.kind || payload.document || payload.editorConfig) {
     throw new HttpError(403, "Jeton non autorisé pour l'accès source Document Server.");
   }
-  if (typeof payload.url === "string" && payload.url.length > 0) {
-    let parsed;
-    try {
-      parsed = new URL(payload.url);
-    } catch {
-      throw new HttpError(403, "URL du jeton Document Server invalide.");
-    }
-    if (parsed.pathname !== "/api/onlyoffice/source") {
-      throw new HttpError(403, "Portée du jeton Document Server invalide.");
-    }
+  if (typeof payload.url !== "string" || payload.url.length === 0) {
+    throw new HttpError(403, "URL du jeton Document Server manquante.");
+  }
+  let parsed;
+  try {
+    parsed = new URL(payload.url);
+  } catch {
+    throw new HttpError(403, "URL du jeton Document Server invalide.");
+  }
+  const expectedOrigin = new URL(PUBLIC_API_URL).origin;
+  const requestSourceToken = String(request.query?.token || "");
+  if (
+    parsed.origin !== expectedOrigin ||
+    parsed.pathname !== "/api/onlyoffice/source" ||
+    parsed.searchParams.get("token") !== requestSourceToken
+  ) {
+    throw new HttpError(403, "Portée du jeton Document Server invalide.");
   }
   return payload;
 }
@@ -834,6 +841,9 @@ app.get("/api/onlyoffice/source", async (request, response, next) => {
 
     const source = verifySourceToken(String(request.query?.token || ""));
     const document = await loadDocumentWithServiceRole(source.documentId);
+    if (source.key && source.key !== documentVersionKey(document)) {
+      throw new HttpError(409, "La version du document a changé ; veuillez recharger l'éditeur.");
+    }
     const signedUrl = await createSignedSourceUrl(
       document.file_path,
       document.storage_bucket || DOCUMENTS_BUCKET,
@@ -841,6 +851,7 @@ app.get("/api/onlyoffice/source", async (request, response, next) => {
     );
 
     const upstream = await fetch(signedUrl, {
+      redirect: "error",
       signal: AbortSignal.timeout(CALLBACK_DOWNLOAD_TIMEOUT_MS),
     });
     if (!upstream.ok) {
@@ -855,9 +866,34 @@ app.get("/api/onlyoffice/source", async (request, response, next) => {
       }
     }
 
-    const bytes = new Uint8Array(await upstream.arrayBuffer());
-    if (bytes.byteLength > MAX_CALLBACK_FILE_BYTES) {
-      throw new HttpError(413, "Le document source dépasse la taille maximale autorisée.");
+    let bytes;
+    if (upstream.body && typeof upstream.body.getReader === "function") {
+      const reader = upstream.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          totalBytes += value.byteLength;
+          if (totalBytes > MAX_CALLBACK_FILE_BYTES) {
+            chunks.length = 0;
+            await reader.cancel().catch(() => {});
+            throw new HttpError(413, "Le document source dépasse la taille maximale autorisée.");
+          }
+          chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const combined = Buffer.concat(chunks, totalBytes);
+      bytes = new Uint8Array(combined.buffer, combined.byteOffset, combined.byteLength);
+    } else {
+      bytes = new Uint8Array(await upstream.arrayBuffer());
+      if (bytes.byteLength > MAX_CALLBACK_FILE_BYTES) {
+        throw new HttpError(413, "Le document source dépasse la taille maximale autorisée.");
+      }
     }
 
     const safeFileName = String(document.file_name || "document")
@@ -879,7 +915,7 @@ app.post("/api/onlyoffice/callback", async (request, response, next) => {
   try {
     const callback = verifyCallbackToken(request.body?.token);
     const status = Number(callback.status);
-    const externalDocumentKey = String(callback.key || request.body?.key || "");
+    const externalDocumentKey = String(callback.key || "");
     const match = externalDocumentKey.match(/^doc-([0-9a-f-]{36})-/i);
     if (!match) throw new HttpError(400, "Clé de document invalide.");
 
