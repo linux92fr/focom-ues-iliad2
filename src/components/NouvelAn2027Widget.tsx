@@ -226,17 +226,17 @@ export function NouvelAn2027Widget() {
       <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />
 
       <div className="relative z-10 mx-auto flex max-w-2xl flex-col items-center space-y-6 text-center">
-        {/* Logo FO COM UES ILIAD animé */}
+        {/* Logo FO COM UES ILIAD animé (sans fond blanc) */}
         <div className="relative flex items-center justify-center">
           <div
-            className="focom-aura-spin absolute -inset-3 rounded-full opacity-75 blur-md"
+            className="focom-aura-spin absolute -inset-3 rounded-full opacity-55 blur-xl"
             style={{ background: "conic-gradient(from 0deg, #dc2626, #f59e0b, #38bdf8, #dc2626)" }}
           />
-          <div className="focom-logo-float relative rounded-full bg-white/95 p-1.5 shadow-2xl ring-2 ring-amber-300/60">
+          <div className="focom-logo-float relative p-1">
             <img
               src="/logo-focom.png"
               alt="Logo FO COM UES ILIAD"
-              className="h-24 w-24 rounded-full object-contain sm:h-28 sm:w-28"
+              className="h-24 w-24 object-contain drop-shadow-[0_0_12px_rgba(255,255,255,0.55)] sm:h-28 sm:w-28"
             />
           </div>
         </div>
