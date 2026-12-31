@@ -275,20 +275,21 @@ export default function Voeux2027Landing({ onEnterSite }: Voeux2027LandingProps)
 
       {/* Contenu principal */}
       <main className="relative z-10 mx-auto flex max-w-4xl flex-col items-center space-y-8 px-4 py-6 text-center sm:py-10">
-        {/* Logo officiel FO COM UES ILIAD (sans fond blanc) */}
+        {/* Logo officiel FO COM UES ILIAD (fond blanc uniquement dans le cercle du logo) */}
         <div className="flex flex-col items-center space-y-3">
-          <div className="relative flex items-center justify-center p-2">
+          <div className="relative flex h-24 w-24 items-center justify-center sm:h-28 sm:w-28">
             <div
-              className="pointer-events-none absolute inset-0 rounded-full blur-xl"
+              className="pointer-events-none absolute -inset-2 rounded-full blur-xl"
               style={{
                 background:
-                  "radial-gradient(circle, rgba(255,255,255,0.26) 0%, rgba(56,189,248,0.14) 50%, transparent 75%)",
+                  "radial-gradient(circle, rgba(255,255,255,0.28) 0%, rgba(56,189,248,0.14) 55%, transparent 78%)",
               }}
             />
+            <div className="pointer-events-none absolute inset-[11%] rounded-full bg-white shadow-inner" />
             <img
               src="/logo-focom.png"
               alt="Logo FO COM UES ILIAD"
-              className="relative h-24 w-24 object-contain drop-shadow-[0_0_12px_rgba(255,255,255,0.55)] sm:h-28 sm:w-28"
+              className="relative z-10 h-full w-full object-contain drop-shadow-[0_0_8px_rgba(255,255,255,0.65)]"
             />
           </div>
           <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-1 text-xs text-sky-200">
