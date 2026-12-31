@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:22.24.0-alpine
 
 WORKDIR /app
 
@@ -6,6 +6,8 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 COPY src ./src
+
+USER node
 
 EXPOSE 3001
 
