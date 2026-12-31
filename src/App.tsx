@@ -1,7 +1,7 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import { lazy, Suspense } from "react";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { lazy, Suspense, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
@@ -12,6 +12,7 @@ import PublicLayout from "./components/PublicLayout";
 import { ADMIN_BASE } from "./lib/adminPath";
 
 const Home = lazy(() => import("./pages/Home"));
+const Voeux2027Landing = lazy(() => import("./components/Voeux2027Landing"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const BilanMandat = lazy(() => import("./pages/BilanMandat"));
 const LeSyndicat = lazy(() => import("./pages/LeSyndicat"));
@@ -98,6 +99,41 @@ const PageLoader = () => (
   </div>
 );
 
+const VOEUX_SEEN_KEY = "focom_voeux_2027_seen";
+
+function IndexArrivalGate({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const [entered, setEntered] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return sessionStorage.getItem(VOEUX_SEEN_KEY) === "1";
+  });
+
+  if (location.pathname === "/" && !entered) {
+    return (
+      <Voeux2027Landing
+        onEnterSite={() => {
+          sessionStorage.setItem(VOEUX_SEEN_KEY, "1");
+          setEntered(true);
+        }}
+      />
+    );
+  }
+
+  return <>{children}</>;
+}
+
+function Voeux2027Route() {
+  const navigate = useNavigate();
+  return (
+    <Voeux2027Landing
+      onEnterSite={() => {
+        sessionStorage.setItem(VOEUX_SEEN_KEY, "1");
+        navigate("/");
+      }}
+    />
+  );
+}
+
 function App() {
   if (typeof window !== "undefined" && (window.location.hostname === "formation.focomues-iliad.fr" || new URLSearchParams(window.location.search).get("formation-preview") === "1")) {
     return (
@@ -118,7 +154,9 @@ function App() {
               <BrowserRouter>
                 <AdminAuthProvider>
                   <Suspense fallback={<PageLoader />}>
+                  <IndexArrivalGate>
                   <Routes>
+                    <Route path="/voeux-2027" element={<Voeux2027Route />} />
                     <Route element={<PublicLayout />}>
                       <Route path="/" element={<Home />} />
                       <Route path="/le-syndicat" element={<LeSyndicat />} />
@@ -201,6 +239,7 @@ function App() {
                     <Route path="/event" element={<Navigate to="/avent" replace />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
+                  </IndexArrivalGate>
                   </Suspense>
                 </AdminAuthProvider>
               </BrowserRouter>
